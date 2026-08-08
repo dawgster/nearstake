@@ -2,6 +2,8 @@
 
 **Sexy validators NEAR you.** — [nearstake.date](https://nearstake.date)
 
+Deployed at [nearstake-production.up.railway.app](https://nearstake-production.up.railway.app).
+
 NearStake is a playful NEAR validator discovery and direct-staking prototype. People swipe through active mainnet staking pools, shortlist the ones they like, tune allocation weights, and submit one `deposit_and_stake` transaction per pool from their own wallet.
 
 ## What works
