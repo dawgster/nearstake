@@ -28,15 +28,24 @@ interface FeeFraction {
 }
 
 // Weighted hard toward the long tail. The product exists to move stake away
-// from validators that already have plenty, so a full wave of ten cards is
-// seven emerging pools, two mid-sized and one established — not the 2/3/5 it
-// started as, which still gave the largest eligible operators a fifth of the
-// deck.
+// from validators that already have plenty, so eight of every ten cards are
+// emerging pools. One established and one mid-sized card remain so the feed
+// still contains the whole eligible set and the scale difference stays
+// visible — a deck of nothing but small pools hides what "small" is relative to.
 const deckQuotas: Record<StakeBand, number> = {
   established: 1,
-  'mid-sized': 2,
-  emerging: 7,
+  'mid-sized': 1,
+  emerging: 8,
 };
+
+const MIN_PERFORMANCE_PERCENT = 98;
+
+// Band cuts as a share of eligible stake. Deliberately top-heavy: half the
+// stake sits with the handful of largest eligible pools, so putting the
+// established cut at 50% keeps that group small and lets the emerging band —
+// everything below the 80% mark — hold the overwhelming majority of operators.
+const ESTABLISHED_STAKE_CUT_PERCENT = 50n;
+const MID_SIZED_STAKE_CUT_PERCENT = 80n;
 
 const readOnlyNear = new Near({ network: 'mainnet' });
 
@@ -64,28 +73,38 @@ function byStakeDescending(a: { stake: string }, b: { stake: string }) {
   return left < right ? 1 : 0;
 }
 
-function performancePercent(validator: RpcValidator) {
-  const produced = validator.num_produced_blocks + validator.num_produced_chunks;
-  const expected = validator.num_expected_blocks + validator.num_expected_chunks;
-  if (expected > 0) return Math.min(100, (produced / expected) * 100);
-  const endorsementsProduced = validator.num_produced_endorsements ?? 0;
-  const endorsementsExpected = validator.num_expected_endorsements ?? 0;
-  return endorsementsExpected > 0 ? Math.min(100, (endorsementsProduced / endorsementsExpected) * 100) : 0;
+/**
+ * Scored across every duty the protocol actually assigned.
+ *
+ * Under stateless validation the large majority of staking pools are chunk
+ * validators that only endorse: zero expected blocks *and* zero expected
+ * chunks, with tens of thousands of expected endorsements. Treating
+ * endorsements as a fallback for the blocks-and-chunks ratio — rather than as
+ * duties in their own right — made those validators unscoreable, and the
+ * `num_expected_blocks > 0` health check then removed them from discovery
+ * entirely. On current mainnet that silently discarded 313 of 412 pools and
+ * every single validator below ~590k NEAR, which is most of the network.
+ */
+export function performancePercent(validator: RpcValidator) {
+  const produced = validator.num_produced_blocks + validator.num_produced_chunks + (validator.num_produced_endorsements ?? 0);
+  const expected = validator.num_expected_blocks + validator.num_expected_chunks + (validator.num_expected_endorsements ?? 0);
+  return expected > 0 ? Math.min(100, (produced / expected) * 100) : 0;
 }
 
 /**
- * Bands are equal thirds of *stake*, not of validator count.
+ * Bands are shares of *stake*, not of validator count.
  *
  * Splitting by rank percentile — top 20% established, next 30% mid-sized —
- * hides how skewed the distribution is. A handful of eligible pools can hold
- * as much stake as the entire rest of the set combined, so "top 20% by count"
+ * hides how skewed the distribution is. A handful of eligible pools hold as
+ * much stake as the entire rest of the set combined, so "top 20% by count"
  * quietly files genuinely small operators alongside large ones, and the
  * emerging band ends up meaning far less than it sounds like.
  *
- * Splitting by cumulative stake means each band carries a third of the
- * eligible stake. Because the distribution is heavily skewed, the emerging
- * third holds most of the operators — which is exactly the population this
- * app is trying to surface.
+ * Cutting on cumulative stake instead, at 50% and 80%, keeps the established
+ * band to the handful of pools that actually dominate and leaves everything
+ * below the 80% mark — the overwhelming majority of operators — in the
+ * emerging band. On current mainnet that is roughly 17 established, 32
+ * mid-sized and 297 emerging pools.
  *
  * `stakeAbove` is the combined stake of every eligible pool larger than this
  * one. Both the deck and the creator pool resolve their band through this
@@ -93,8 +112,9 @@ function performancePercent(validator: RpcValidator) {
  */
 export function bandForStakeShare(stakeAbove: bigint, eligibleTotal: bigint): StakeBand {
   if (eligibleTotal <= 0n) return 'emerging';
-  if (stakeAbove * 3n < eligibleTotal) return 'established';
-  return stakeAbove * 3n < eligibleTotal * 2n ? 'mid-sized' : 'emerging';
+  const share = stakeAbove * 100n;
+  if (share < eligibleTotal * ESTABLISHED_STAKE_CUT_PERCENT) return 'established';
+  return share < eligibleTotal * MID_SIZED_STAKE_CUT_PERCENT ? 'mid-sized' : 'emerging';
 }
 
 function shuffled<T>(items: T[]) {
@@ -106,9 +126,11 @@ function shuffled<T>(items: T[]) {
   return copy;
 }
 
-function healthyPoolsByStake(validators: RpcValidator[]) {
+export function healthyPoolsByStake<T extends RpcValidator>(validators: T[]) {
   return validators
-    .filter((validator) => isPool(validator.account_id) && validator.num_expected_blocks > 0 && performancePercent(validator) >= 98)
+    .filter((validator) => isPool(validator.account_id)
+      && !validator.is_slashed
+      && performancePercent(validator) >= MIN_PERFORMANCE_PERCENT)
     .sort(byStakeDescending);
 }
 
@@ -138,7 +160,7 @@ export function orderCandidatesAcrossStakeBands<T extends { band: StakeBand }>(c
 }
 
 /**
- * Re-randomizes an existing deck through the same 1/2/7 band waves used to
+ * Re-randomizes an existing deck through the same 1/1/8 band waves used to
  * build it, so "take another lap" genuinely deals a different order rather than
  * replaying the one just finished.
  */

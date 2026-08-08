@@ -40,7 +40,11 @@ NearStake should not resemble casino-like crypto hype or a needlessly dense inst
 
 ## Design Principles
 
-1. **Make diversification feel approachable.** Use familiar, playful interaction to lower the barrier to comparing validators and building a mix. Discovery is deliberately weighted toward the long tail — seven of every ten cards are emerging pools, and stake bands are equal thirds of eligible *stake* rather than of validator count, so "emerging" describes a pool's real position in the distribution rather than an arbitrary rank percentile. Showing the largest eligible operators in proportion to their number would quietly reinforce the concentration the product exists to reduce.
+1. **Make diversification feel approachable.** Use familiar, playful interaction to lower the barrier to comparing validators and building a mix.
+
+   Discovery is deliberately weighted toward the long tail. Eight of every ten cards are emerging pools, and the bands are cut at 50% and 80% of cumulative eligible *stake* rather than by validator count, so "emerging" describes a pool's real position in the distribution instead of an arbitrary rank percentile. Showing the largest operators in proportion to their number would quietly reinforce the concentration this product exists to reduce.
+
+   Eligibility is judged across every duty the protocol assigns, endorsements included. Under stateless validation most staking pools are chunk validators that never produce a block, and scoring only blocks and chunks excludes them — on current mainnet that is most of the network and every validator below roughly 590k NEAR. A discovery tool that cannot see the small operators cannot send stake to them.
 2. **Let evidence close the decision.** Personality earns attention, but current validator data, fees, concentration context, and pool compatibility support the choice.
 3. **Keep self-custody visible.** Make wallet approval, direct contract calls, reserves, and the fact that NearStake never holds funds easy to understand.
 4. **Be playful about discovery and precise about money.** Humor can carry the experience, but balances, transaction finality, waiting periods, and unknown outcomes need literal language.

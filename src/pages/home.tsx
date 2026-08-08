@@ -284,7 +284,7 @@ const Home = () => {
           <div className="intro-copy">
             <div className="live-label"><span className={feed?.live ? 'live' : ''} /> {!feed ? 'Connecting to mainnet' : feed.live ? 'Mainnet · live epoch' : 'Demo snapshot'}</div>
             <h1>Don’t just stake.<br /><em>Date around.</em></h1>
-            <p>Meet active NEAR validators and aim for ten right-swipes—or turn it up to eleven with the creator pool. Seven of every ten cards are long-tail pools: the network doesn’t need more stake where it already sits.</p>
+            <p>Meet active NEAR validators and aim for ten right-swipes—or turn it up to eleven with the creator pool. Eight of every ten cards are long-tail pools: the network doesn’t need more stake where it already sits.</p>
           </div>
 
           <div className="capture-card">

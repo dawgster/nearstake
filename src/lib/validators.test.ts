@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandForStakeShare, candidatesAcrossStakeBands, excludeCaptureCoalition, orderCandidatesAcrossStakeBands } from './validators';
+import { bandForStakeShare, candidatesAcrossStakeBands, excludeCaptureCoalition, healthyPoolsByStake, orderCandidatesAcrossStakeBands, performancePercent } from './validators';
 import { totalStake } from '@/lib/stakeStats';
 import type { StakeBand } from '@/types';
 
@@ -30,11 +30,11 @@ describe('validator discovery ordering', () => {
     expect(ordered).toHaveLength(19);
     expect(new Set(ordered.map((candidate) => candidate.id)).size).toBe(19);
     expect(ordered.slice(0, 10).filter((candidate) => candidate.band === 'established')).toHaveLength(1);
-    expect(ordered.slice(0, 10).filter((candidate) => candidate.band === 'mid-sized')).toHaveLength(2);
-    expect(ordered.slice(0, 10).filter((candidate) => candidate.band === 'emerging')).toHaveLength(7);
+    expect(ordered.slice(0, 10).filter((candidate) => candidate.band === 'mid-sized')).toHaveLength(1);
+    expect(ordered.slice(0, 10).filter((candidate) => candidate.band === 'emerging')).toHaveLength(8);
   });
 
-  it('gives the long tail seven of every ten cards', () => {
+  it('gives the long tail eight of every ten cards', () => {
     const input = [
       ...candidates('established', 20),
       ...candidates('mid-sized', 20),
@@ -42,7 +42,7 @@ describe('validator discovery ordering', () => {
     ];
     // Three full waves of ten.
     const firstThirty = orderCandidatesAcrossStakeBands(input).slice(0, 30);
-    expect(firstThirty.filter((candidate) => candidate.band === 'emerging')).toHaveLength(21);
+    expect(firstThirty.filter((candidate) => candidate.band === 'emerging')).toHaveLength(24);
     expect(firstThirty.filter((candidate) => candidate.band === 'established')).toHaveLength(3);
   });
 
@@ -58,15 +58,15 @@ describe('validator discovery ordering', () => {
 describe('stake bands', () => {
   const pools = (...stakes: string[]) => stakes.map((stake, index) => ({ stake, id: `pool-${index}` }));
 
-  it('splits on thirds of stake rather than thirds of the validator count', () => {
-    // One pool holds half the stake; the remaining nine share the rest.
+  it('splits on stake share rather than on validator count', () => {
+    // One pool holds over half the stake; the remaining nine share the rest.
     const set = pools('50', ...Array.from({ length: 9 }, () => '5'));
     const banded = candidatesAcrossStakeBands(set, totalStake(set.map((pool) => pool.stake)));
 
-    // A rank split would have called the top 20% established. By stake, only
-    // the single dominant pool is.
+    // A count-based rule would have called the largest two established. By
+    // stake, only the pool that actually dominates is.
     expect(banded.filter((entry) => entry.band === 'established')).toHaveLength(1);
-    expect(banded.filter((entry) => entry.band === 'emerging').length).toBeGreaterThan(4);
+    expect(banded[0].validator.stake).toBe('50');
   });
 
   it('puts most operators in the emerging band when stake is skewed', () => {
@@ -76,16 +76,62 @@ describe('stake bands', () => {
     expect(emerging / banded.length).toBeGreaterThan(0.8);
   });
 
-  it('classifies by the stake sitting above a pool', () => {
-    expect(bandForStakeShare(0n, 300n)).toBe('established');
-    expect(bandForStakeShare(99n, 300n)).toBe('established');
-    expect(bandForStakeShare(100n, 300n)).toBe('mid-sized');
-    expect(bandForStakeShare(199n, 300n)).toBe('mid-sized');
-    expect(bandForStakeShare(200n, 300n)).toBe('emerging');
+  it('cuts on 50% and 80% of cumulative stake', () => {
+    expect(bandForStakeShare(0n, 100n)).toBe('established');
+    expect(bandForStakeShare(49n, 100n)).toBe('established');
+    expect(bandForStakeShare(50n, 100n)).toBe('mid-sized');
+    expect(bandForStakeShare(79n, 100n)).toBe('mid-sized');
+    expect(bandForStakeShare(80n, 100n)).toBe('emerging');
+    expect(bandForStakeShare(100n, 100n)).toBe('emerging');
   });
 
   it('does not divide by an empty validator set', () => {
     expect(bandForStakeShare(0n, 0n)).toBe('emerging');
     expect(candidatesAcrossStakeBands([], 0n)).toEqual([]);
+  });
+});
+
+const validator = (overrides: Record<string, unknown> = {}) => ({
+  account_id: 'small.poolv1.near',
+  stake: '43000000000000000000000000000',
+  num_produced_blocks: 0,
+  num_expected_blocks: 0,
+  num_produced_chunks: 0,
+  num_expected_chunks: 0,
+  ...overrides,
+});
+
+describe('validator health', () => {
+  it('scores an endorsement-only chunk validator on its endorsements', () => {
+    // Most pools on current mainnet look exactly like this: no blocks, no
+    // chunks, tens of thousands of endorsements.
+    const endorser = validator({ num_expected_endorsements: 48960, num_produced_endorsements: 48800 });
+    expect(performancePercent(endorser)).toBeCloseTo(99.67, 1);
+  });
+
+  it('keeps small endorsement-only pools in discovery', () => {
+    // The regression this guards: requiring num_expected_blocks > 0 removed
+    // every validator that does not produce blocks — on mainnet that was 313
+    // of 412 pools and everything below ~590k NEAR.
+    const pools = [
+      validator({ account_id: 'blockproducer.poolv1.near', stake: '9000000000000000000000000000000', num_expected_blocks: 100, num_produced_blocks: 100, num_expected_chunks: 900, num_produced_chunks: 895 }),
+      validator({ account_id: 'tiny.poolv1.near', num_expected_endorsements: 48960, num_produced_endorsements: 48700 }),
+    ];
+    expect(healthyPoolsByStake(pools).map((pool) => pool.account_id)).toEqual([
+      'blockproducer.poolv1.near',
+      'tiny.poolv1.near',
+    ]);
+  });
+
+  it('still drops genuinely underperforming and slashed pools', () => {
+    const poor = validator({ account_id: 'poor.poolv1.near', num_expected_endorsements: 1000, num_produced_endorsements: 800 });
+    const slashed = validator({ account_id: 'slashed.poolv1.near', is_slashed: true, num_expected_endorsements: 1000, num_produced_endorsements: 1000 });
+    const idle = validator({ account_id: 'idle.poolv1.near' });
+    expect(healthyPoolsByStake([poor, slashed, idle])).toEqual([]);
+  });
+
+  it('ignores accounts that are not staking pools', () => {
+    const notAPool = validator({ account_id: 'someone.near', num_expected_endorsements: 100, num_produced_endorsements: 100 });
+    expect(healthyPoolsByStake([notAPool])).toEqual([]);
   });
 });
