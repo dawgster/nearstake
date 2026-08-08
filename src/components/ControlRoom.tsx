@@ -1,0 +1,228 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Actions, useNearWallet } from 'near-connect-hooks';
+import { Activity, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock3, ExternalLink, Gauge, LoaderCircle, RefreshCw, RotateCw, ShieldAlert, Target, Vote, Wallet } from 'lucide-react';
+import { GAS_PER_META_VOTE, META_POOL_REFRESH_DEPOSIT, META_POOL_VOTE_CONTRACT } from '@/config';
+import { formatYoctoNear } from '@/lib/allocation';
+import { fetchMetaPoolVotingState, voteExpiryStatus, type MetaPoolVotingState } from '@/lib/metapool';
+import { beginOperation, listOperations, markOperationUnknown, reconcileOperations, recordSubmittedOperation, subscribeOperations, type OperationRecord, type OperationStatus } from '@/lib/operations';
+import { actualPortfolioImpact, calculatePortfolioDrift, diversificationImpact, getPortfolioTarget, subscribePortfolioTargets, type PortfolioTarget } from '@/lib/portfolioTargets';
+import { fetchStakingPortfolio, portfolioTotals, type StakingPortfolio } from '@/lib/stakingPortfolio';
+import type { ValidatorProfile } from '@/types';
+
+interface ControlRoomProps {
+  shortlist: ValidatorProfile[];
+  onBack: () => void;
+  onOpenPortfolio: () => void;
+  onBuildMix: () => void;
+}
+
+const statusLabels: Record<OperationStatus, string> = {
+  awaiting_wallet: 'Awaiting wallet',
+  submitted: 'Confirming',
+  finalized: 'Final',
+  failed: 'Failed on-chain',
+  unknown: 'Needs verification',
+};
+
+function displayNear(value: bigint, decimals = 4) {
+  return `${formatYoctoNear(value < 0n ? -value : value, decimals)} Ⓝ`;
+}
+
+function operationIcon(status: OperationStatus) {
+  if (status === 'finalized') return <CheckCircle2 size={17} />;
+  if (status === 'failed') return <ShieldAlert size={17} />;
+  if (status === 'unknown') return <AlertTriangle size={17} />;
+  return <Clock3 size={17} />;
+}
+
+export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: ControlRoomProps) {
+  const { signedAccountId, signIn, signAndSendTransactions } = useNearWallet();
+  const [operations, setOperations] = useState<OperationRecord[]>([]);
+  const [portfolio, setPortfolio] = useState<StakingPortfolio>();
+  const [target, setTarget] = useState<PortfolioTarget>();
+  const [metaState, setMetaState] = useState<MetaPoolVotingState>();
+  const [loading, setLoading] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
+  const [refreshingVotes, setRefreshingVotes] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const syncLocal = useCallback(() => {
+    setOperations(listOperations(signedAccountId));
+    setTarget(signedAccountId ? getPortfolioTarget(signedAccountId, 'direct') : undefined);
+  }, [signedAccountId]);
+
+  const loadOnChain = useCallback(async () => {
+    if (!signedAccountId) {
+      setPortfolio(undefined);
+      setMetaState(undefined);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    const [portfolioResult, metaResult] = await Promise.allSettled([
+      fetchStakingPortfolio(signedAccountId, shortlist.map((validator) => validator.accountId)),
+      fetchMetaPoolVotingState(signedAccountId),
+    ]);
+    if (portfolioResult.status === 'fulfilled') setPortfolio(portfolioResult.value);
+    else setError(portfolioResult.reason instanceof Error ? portfolioResult.reason.message : 'Could not load staking positions.');
+    if (metaResult.status === 'fulfilled') setMetaState(metaResult.value);
+    setLoading(false);
+  }, [shortlist, signedAccountId]);
+
+  const reconcile = useCallback(async () => {
+    if (!signedAccountId) return;
+    setReconciling(true);
+    try {
+      await reconcileOperations(signedAccountId);
+      syncLocal();
+      await loadOnChain();
+    } finally {
+      setReconciling(false);
+    }
+  }, [loadOnChain, signedAccountId, syncLocal]);
+
+  useEffect(() => {
+    syncLocal();
+    const unsubscribeOperations = subscribeOperations(syncLocal);
+    const unsubscribeTargets = subscribePortfolioTargets(syncLocal);
+    return () => { unsubscribeOperations(); unsubscribeTargets(); };
+  }, [syncLocal]);
+
+  useEffect(() => {
+    void loadOnChain();
+    if (signedAccountId && listOperations(signedAccountId).some((operation) => ['submitted', 'unknown'].includes(operation.status))) {
+      void reconcile();
+    }
+  }, [loadOnChain, reconcile, signedAccountId]);
+
+  const positions = useMemo(() => portfolio?.positions ?? [], [portfolio]);
+  const totals = useMemo(() => portfolioTotals(positions), [positions]);
+  const drift = useMemo(() => target ? calculatePortfolioDrift(positions, target) : [], [positions, target]);
+  const actualImpact = useMemo(() => actualPortfolioImpact(positions), [positions]);
+  const targetImpact = useMemo(() => target ? diversificationImpact(target.weights) : undefined, [target]);
+  const metaVoteExpiries = useMemo(() => Object.entries(metaState?.validatorVoteTimestamps ?? {})
+    .map(([validatorId, timestamp]) => ({ validatorId, ...voteExpiryStatus(timestamp) }))
+    .sort((a, b) => a.daysRemaining - b.daysRemaining), [metaState]);
+  const urgentVotes = metaVoteExpiries.filter((vote) => vote.state !== 'healthy');
+  const readyPositions = positions.filter((position) => position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n);
+  const coolingPositions = positions.filter((position) => !position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n);
+  const openOperations = operations.filter((operation) => operation.status !== 'finalized' && operation.status !== 'failed');
+
+  const refreshVotes = async () => {
+    setError('');
+    setNotice('');
+    if (!signedAccountId) {
+      await signIn();
+      return;
+    }
+    if (!metaVoteExpiries.length) return;
+    setRefreshingVotes(true);
+    let operationId: string | undefined;
+    try {
+      const operation = beginOperation({
+        kind: 'metapool-refresh',
+        signerId: signedAccountId,
+        summary: `Refresh ${metaVoteExpiries.length} Meta Pool validator vote timestamp${metaVoteExpiries.length === 1 ? '' : 's'}`,
+        details: { voteCount: metaVoteExpiries.length, observedBefore: metaState },
+        nextAction: 'Verify finality, then read the refreshed vote timestamps from Meta Pool.',
+      });
+      operationId = operation.operation.operationId;
+      const outcomes = await signAndSendTransactions({
+        signerId: signedAccountId,
+        transactions: [{
+          receiverId: META_POOL_VOTE_CONTRACT,
+          actions: [Actions.functionCall('refresh_vote_timestamps', { voter_id: signedAccountId }, GAS_PER_META_VOTE, META_POOL_REFRESH_DEPOSIT)],
+        }],
+      });
+      recordSubmittedOperation(operationId, [{ receiverId: META_POOL_VOTE_CONTRACT, methodName: 'refresh_vote_timestamps' }], outcomes);
+      setNotice('Vote refresh submitted. Poolside will keep it pending until NEAR confirms finality.');
+      await reconcile();
+    } catch (refreshError) {
+      if (operationId) markOperationUnknown(operationId, refreshError);
+      setError(`${refreshError instanceof Error ? refreshError.message : 'The wallet outcome is unknown.'} Check activity before retrying.`);
+    } finally {
+      setRefreshingVotes(false);
+    }
+  };
+
+  if (!signedAccountId) {
+    return (
+      <main className="control-room control-connect">
+        <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
+        <section><span><Gauge size={38} /></span><p className="kicker">Poolside control room</p><h1>One place for<br /><em>every moving part.</em></h1><p>Connect the account you stake and vote with to reconcile transactions, monitor exit clocks, and compare your live portfolio to its target.</p><button className="primary-action" type="button" onClick={() => void signIn()}><Wallet size={17} /> Connect NEAR wallet</button></section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="control-room">
+      <header className="control-hero">
+        <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
+        <div><p className="kicker">Poolside control room</p><h1>Keep the mix<br /><em>honest.</em></h1><p>Actual balances, target drift, action deadlines, and transaction finality for <strong>{signedAccountId}</strong>.</p></div>
+        <button className="control-sync" type="button" onClick={() => void reconcile()} disabled={reconciling || loading}><RefreshCw className={reconciling || loading ? 'spin' : ''} size={16} /> Reconcile everything</button>
+      </header>
+
+      {error && <div className="plan-error control-message" role="alert">{error}</div>}
+      {notice && <div className="portfolio-notice control-message" role="status">{notice}</div>}
+
+      <section className="control-metrics">
+        <div><span>Actively staked</span><strong>{displayNear(totals.staked)}</strong><small>{positions.filter((position) => BigInt(position.stakedBalanceYocto) > 0n).length} pools</small></div>
+        <div><span>Target spread</span><strong>{targetImpact ? targetImpact.effectiveValidatorCount.toFixed(1) : '—'}</strong><small>effective validators</small></div>
+        <div><span>Actual spread</span><strong>{actualImpact.effectiveValidatorCount ? actualImpact.effectiveValidatorCount.toFixed(1) : '—'}</strong><small>{actualImpact.largestExposurePercent.toFixed(1)}% largest exposure</small></div>
+        <div className={openOperations.length ? 'attention' : ''}><span>Open activity</span><strong>{openOperations.length}</strong><small>pending or needs review</small></div>
+      </section>
+
+      <div className="control-grid">
+        <section className="control-panel drift-panel">
+          <header><div><p className="kicker">Target vs actual</p><h2>Portfolio drift</h2></div><Target size={24} /></header>
+          {!target ? (
+            <div className="control-empty"><p>No direct-stake target saved yet. Build any one-to-ten validator mix to establish one.</p><button type="button" onClick={onBuildMix} disabled={!shortlist.length}>Build a target <ArrowRight size={15} /></button></div>
+          ) : !positions.length ? (
+            <div className="control-empty"><p>Your {target.savedAt.slice(0, 10)} target is saved, but no active positions were found in the discovered pools.</p></div>
+          ) : (
+            <div className="drift-list">
+              {drift.slice(0, 8).map((row) => (
+                <div key={row.poolId} className={`drift-row ${row.direction}`}>
+                  <div><strong>{row.poolId}</strong><small>{row.actualPercent.toFixed(2)}% actual · {row.targetPercent}% target</small></div>
+                  <span>{row.direction === 'on-target' ? 'On target' : `${row.driftPercent > 0 ? '+' : ''}${row.driftPercent.toFixed(2)} pp`}</span>
+                  <em>{row.direction === 'over' ? `${displayNear(BigInt(row.differenceYocto))} to unbond` : row.direction === 'under' ? `${displayNear(BigInt(row.differenceYocto))} to add` : 'Balanced'}</em>
+                </div>
+              ))}
+              <div className="staged-warning"><Clock3 size={16} /><p>Rebalance is staged: unstake excess, wait four epochs, withdraw, then add to underweight pools. Poolside never presents that as one atomic trade.</p></div>
+              <button className="panel-action" type="button" onClick={onOpenPortfolio}>Manage rebalance stages <ArrowRight size={15} /></button>
+            </div>
+          )}
+        </section>
+
+        <section className="control-panel inbox-panel">
+          <header><div><p className="kicker">Action inbox</p><h2>What needs you</h2></div><span className="inbox-count">{readyPositions.length + coolingPositions.length + urgentVotes.length}</span></header>
+          <div className="inbox-list">
+            {readyPositions.length > 0 && <button type="button" onClick={onOpenPortfolio}><span className="inbox-icon ready"><CheckCircle2 size={18} /></span><div><strong>Withdraw ready stake</strong><small>{readyPositions.length} pool{readyPositions.length === 1 ? '' : 's'} · {displayNear(totals.withdrawable)}</small></div><ArrowRight size={15} /></button>}
+            {coolingPositions.length > 0 && <button type="button" onClick={onOpenPortfolio}><span className="inbox-icon cooling"><Clock3 size={18} /></span><div><strong>Unbonding in progress</strong><small>{coolingPositions.length} pool{coolingPositions.length === 1 ? '' : 's'} · check after four epochs</small></div><ArrowRight size={15} /></button>}
+            {urgentVotes.length > 0 && <button type="button" onClick={() => void refreshVotes()} disabled={refreshingVotes}><span className="inbox-icon vote"><Vote size={18} /></span><div><strong>{urgentVotes.some((vote) => vote.state === 'expired') ? 'Meta Pool votes expired' : 'Meta Pool refresh due'}</strong><small>{urgentVotes[0].state === 'expired' ? 'Refresh to restore validator direction' : `${urgentVotes[0].daysRemaining} days until earliest expiry`} · costs 0.01 Ⓝ</small></div>{refreshingVotes ? <LoaderCircle className="spin" size={15} /> : <RotateCw size={15} />}</button>}
+            {!readyPositions.length && !coolingPositions.length && !urgentVotes.length && <div className="inbox-clear"><CheckCircle2 size={24} /><strong>Nothing urgent.</strong><p>Pool exits and Meta Pool vote deadlines will appear here.</p></div>}
+          </div>
+          {metaVoteExpiries.length > 0 && urgentVotes.length === 0 && <div className="vote-health"><Vote size={15} /><span>{metaVoteExpiries.length} validator vote{metaVoteExpiries.length === 1 ? '' : 's'} healthy · earliest expiry in {metaVoteExpiries[0].daysRemaining} days</span><button type="button" onClick={() => void refreshVotes()} disabled={refreshingVotes}>Refresh now</button></div>}
+        </section>
+
+        <section className="control-panel activity-panel">
+          <header><div><p className="kicker">Activity + finality</p><h2>Wallet operations</h2></div><Activity size={24} /></header>
+          {!operations.length ? <div className="control-empty"><p>No Poolside wallet operations have been recorded for this account in this browser.</p></div> : (
+            <div className="operation-list">
+              {operations.slice(0, 10).map((operation) => (
+                <article key={operation.operationId} className={`operation-row status-${operation.status}`}>
+                  <span className="operation-status">{operationIcon(operation.status)}</span>
+                  <div><strong>{operation.summary}</strong><small>{new Date(operation.createdAt).toLocaleString()} · {operation.receipts.length || 'no'} receipt{operation.receipts.length === 1 ? '' : 's'}</small>{operation.nextAction && operation.status !== 'finalized' && <p>{operation.nextAction}</p>}</div>
+                  <em>{statusLabels[operation.status]}</em>
+                  <div className="operation-links">{operation.receipts.flatMap((receipt) => receipt.hash ? [<a key={receipt.hash} href={`https://nearblocks.io/txns/${receipt.hash}`} target="_blank" rel="noreferrer" aria-label={`Open ${receipt.methodName} transaction`}><ExternalLink size={13} /></a>] : [])}</div>
+                </article>
+              ))}
+              <button className="panel-action" type="button" onClick={() => void reconcile()} disabled={reconciling}><RefreshCw className={reconciling ? 'spin' : ''} size={14} /> Check NEAR finality</button>
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}

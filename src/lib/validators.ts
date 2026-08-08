@@ -1,0 +1,258 @@
+import { Near } from 'near-kit';
+import { CREATOR_POOL_ID } from '@/config';
+import { profileCopyFor } from '@/data/profileCopy';
+import { stakeSharePercent, totalStake, validatorsToReachStakeShare } from '@/lib/stakeStats';
+import { recordValidatorEpoch } from '@/lib/validatorHistory';
+import { loadPublishedProfiles } from '@/lib/profileRepository';
+import type { SavedValidatorProfile, StakeBand, ValidatorFeed, ValidatorProfile } from '@/types';
+
+interface RpcValidator {
+  account_id: string;
+  is_slashed?: boolean;
+  stake: string;
+  num_produced_blocks: number;
+  num_expected_blocks: number;
+  num_produced_chunks: number;
+  num_expected_chunks: number;
+  num_produced_endorsements?: number;
+  num_expected_endorsements?: number;
+}
+
+interface ValidatorsResponse {
+  epoch_start_height: number;
+  current_validators: RpcValidator[];
+}
+
+interface FeeFraction {
+  numerator: number;
+  denominator: number;
+}
+
+interface PoolCandidate {
+  validator: RpcValidator;
+  band: StakeBand;
+}
+
+const deckQuotas: Record<StakeBand, number> = {
+  established: 2,
+  'mid-sized': 3,
+  emerging: 5,
+};
+
+const readOnlyNear = new Near({ network: 'mainnet' });
+
+const fallbackValidators: RpcValidator[] = [
+  { account_id: 'bisontrails2.poolv1.near', stake: '30537546194965435817402727581986', num_produced_blocks: 1557, num_expected_blocks: 1557, num_produced_chunks: 9803, num_expected_chunks: 9834 },
+  { account_id: 'figment.poolv1.near', stake: '29069805279185737490123130133642', num_produced_blocks: 1361, num_expected_blocks: 1361, num_produced_chunks: 7021, num_expected_chunks: 7024 },
+  { account_id: 'binancenode1.poolv1.near', stake: '23645285777900635186256900100811', num_produced_blocks: 1182, num_expected_blocks: 1182, num_produced_chunks: 5937, num_expected_chunks: 5937 },
+  { account_id: 'bitwise_1.poolv1.near', stake: '21578711984563569833447352234028', num_produced_blocks: 1052, num_expected_blocks: 1052, num_produced_chunks: 14558, num_expected_chunks: 14558 },
+  { account_id: 'zavodil.poolv1.near', stake: '19953852278799433010769558644179', num_produced_blocks: 996, num_expected_blocks: 996, num_produced_chunks: 7954, num_expected_chunks: 7956 },
+  { account_id: 'sumerian.poolv1.near', stake: '18545567860049701534153155568705', num_produced_blocks: 915, num_expected_blocks: 915, num_produced_chunks: 9799, num_expected_chunks: 9805 },
+  { account_id: 'ledgerbyfigment.poolv1.near', stake: '18035004063172717202739285839842', num_produced_blocks: 891, num_expected_blocks: 891, num_produced_chunks: 8421, num_expected_chunks: 8434 },
+  { account_id: 'liver.pool.near', stake: '16244509269006059852888097321886', num_produced_blocks: 820, num_expected_blocks: 820, num_produced_chunks: 4050, num_expected_chunks: 4050 },
+];
+
+function isPool(accountId: string) {
+  return accountId.includes('.pool');
+}
+
+function performancePercent(validator: RpcValidator) {
+  const produced = validator.num_produced_blocks + validator.num_produced_chunks;
+  const expected = validator.num_expected_blocks + validator.num_expected_chunks;
+  if (expected > 0) return Math.min(100, (produced / expected) * 100);
+  const endorsementsProduced = validator.num_produced_endorsements ?? 0;
+  const endorsementsExpected = validator.num_expected_endorsements ?? 0;
+  return endorsementsExpected > 0 ? Math.min(100, (endorsementsProduced / endorsementsExpected) * 100) : 0;
+}
+
+function stakeBandForRank(rank: number, validatorCount: number): StakeBand {
+  const percentile = validatorCount > 0 ? rank / validatorCount : 1;
+  if (percentile <= .2) return 'established';
+  if (percentile <= .5) return 'mid-sized';
+  return 'emerging';
+}
+
+function shuffled<T>(items: T[]) {
+  const copy = [...items];
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [copy[index], copy[randomIndex]] = [copy[randomIndex], copy[index]];
+  }
+  return copy;
+}
+
+function randomizedCandidatesAcrossStakeBands(validators: RpcValidator[]): PoolCandidate[] {
+  const healthyPools = validators
+    .filter((validator) => isPool(validator.account_id) && validator.num_expected_blocks > 0 && performancePercent(validator) >= 98)
+    .sort((a, b) => (BigInt(a.stake) > BigInt(b.stake) ? -1 : 1));
+
+  const establishedEnd = Math.max(1, Math.ceil(healthyPools.length * 0.2));
+  const midSizedEnd = Math.max(establishedEnd + 1, Math.ceil(healthyPools.length * 0.5));
+  const bands: Record<StakeBand, RpcValidator[]> = {
+    established: healthyPools.slice(0, establishedEnd),
+    'mid-sized': healthyPools.slice(establishedEnd, midSizedEnd),
+    emerging: healthyPools.slice(midSizedEnd),
+  };
+
+  return (Object.entries(bands) as [StakeBand, RpcValidator[]][]).flatMap(([band, pools]) => (
+    shuffled(pools)
+      .map((validator) => ({ validator, band }))
+  ));
+}
+
+export function orderCandidatesAcrossStakeBands<T extends { band: StakeBand }>(candidates: T[]) {
+  const queues = Object.fromEntries(
+    (Object.keys(deckQuotas) as StakeBand[]).map((band) => [band, shuffled(candidates.filter((candidate) => candidate.band === band))]),
+  ) as Record<StakeBand, T[]>;
+  const ordered: T[] = [];
+
+  while ((Object.keys(queues) as StakeBand[]).some((band) => queues[band].length > 0)) {
+    const round = (Object.keys(deckQuotas) as StakeBand[]).flatMap((band) => queues[band].splice(0, deckQuotas[band]));
+    ordered.push(...shuffled(round));
+  }
+
+  return ordered;
+}
+
+export function excludeCaptureCoalition<T>(rankedValidators: T[], captureCount: number | undefined) {
+  if (captureCount === undefined) return rankedValidators;
+  if (!Number.isInteger(captureCount) || captureCount < 0) throw new Error('Capture coalition size must be a non-negative integer.');
+  return rankedValidators.slice(captureCount);
+}
+
+export async function getPoolMetadata(accountId: string) {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const metadata = Promise.all([
+    readOnlyNear.view<string>(accountId, 'get_owner_id', {}),
+    readOnlyNear.view<FeeFraction>(accountId, 'get_reward_fee_fraction', {}),
+  ]);
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error(`${accountId} compatibility check timed out.`)), 8_000);
+  });
+  const [ownerId, fee] = await Promise.race([metadata, timeout]).finally(() => {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+  });
+  if (!ownerId || !fee || fee.denominator <= 0) throw new Error('Not a compatible staking pool');
+  return { ownerId, feePercent: (fee.numerator / fee.denominator) * 100 };
+}
+
+function toProfile(
+  validator: RpcValidator,
+  rank: number,
+  index: number,
+  band: StakeBand,
+  networkTotal?: bigint,
+  metadata?: { ownerId: string; feePercent: number },
+  saved?: SavedValidatorProfile,
+): ValidatorProfile {
+  const copy = profileCopyFor(validator.account_id, index);
+  return {
+    accountId: validator.account_id,
+    ownerId: metadata?.ownerId,
+    stakeYocto: validator.stake,
+    stakeSharePercent: networkTotal === undefined ? undefined : stakeSharePercent(validator.stake, networkTotal),
+    stakeBand: band,
+    rank,
+    uptime: performancePercent(validator),
+    feePercent: metadata?.feePercent,
+    blocksProduced: validator.num_produced_blocks,
+    blocksExpected: validator.num_expected_blocks,
+    chunksProduced: validator.num_produced_chunks,
+    chunksExpected: validator.num_expected_chunks,
+    ...copy,
+    ...(saved ? {
+      title: saved.title || copy.title,
+      tagline: saved.tagline || copy.tagline,
+      bio: saved.bio || copy.bio,
+      funFact: saved.funFact || copy.funFact,
+      mediaUrl: saved.mediaUrl || undefined,
+      mediaKind: saved.mediaKind,
+      media: saved.media?.filter((item) => item.url) || (saved.mediaUrl ? [{ url: saved.mediaUrl, kind: saved.mediaKind }] : undefined),
+      ownerVerified: true,
+      profilePublication: saved.publication,
+    } : {}),
+  };
+}
+
+export function fallbackValidatorFeed(): ValidatorFeed {
+  return {
+    validators: shuffled(fallbackValidators).map((validator, index) => toProfile(validator, index + 1, index, 'established')),
+    epochStartHeight: 207805934,
+    live: false,
+  };
+}
+
+export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
+  let response: ValidatorsResponse;
+  let live = true;
+  try {
+    response = await readOnlyNear.rpc.call<ValidatorsResponse>('validators', [null]);
+  } catch {
+    live = false;
+    response = { epoch_start_height: 207805934, current_validators: fallbackValidators };
+  }
+
+  const allRanked = [...response.current_validators]
+    .sort((a, b) => (BigInt(a.stake) > BigInt(b.stake) ? -1 : 1));
+  const networkTotal = totalStake(allRanked.map((validator) => validator.stake));
+  const capture33Count = live ? validatorsToReachStakeShare(allRanked.map((validator) => validator.stake)) : undefined;
+  const discoveryEligible = excludeCaptureCoalition(allRanked, capture33Count);
+  const candidates = randomizedCandidatesAcrossStakeBands(discoveryEligible);
+  let savedProfiles: Record<string, SavedValidatorProfile> = {};
+  try {
+    savedProfiles = await loadPublishedProfiles();
+  } catch {
+    savedProfiles = {};
+  }
+  const randomizedDeck = orderCandidatesAcrossStakeBands(candidates);
+  const creatorSource = live ? allRanked.find((validator) => validator.account_id === CREATOR_POOL_ID && !validator.is_slashed) : undefined;
+  const creatorRank = creatorSource ? allRanked.findIndex((validator) => validator.account_id === CREATOR_POOL_ID) + 1 : 0;
+  const creatorValidator = creatorSource ? toProfile(
+    creatorSource,
+    creatorRank,
+    creatorRank - 1,
+    stakeBandForRank(creatorRank, allRanked.length),
+    networkTotal,
+    undefined,
+    savedProfiles[creatorSource.account_id],
+  ) : undefined;
+
+  const validators = randomizedDeck.map(({ validator, band }, index) => {
+    return toProfile(
+      validator,
+      allRanked.findIndex((item) => item.account_id === validator.account_id) + 1,
+      index,
+      band,
+      live ? networkTotal : undefined,
+      undefined,
+      savedProfiles[validator.account_id],
+    );
+  });
+
+  if (validators.length < 4 && live) {
+    return {
+      ...fallbackValidatorFeed(),
+      creatorValidator,
+      epochStartHeight: response.epoch_start_height,
+    };
+  }
+
+  const feed: ValidatorFeed = {
+    validators,
+    creatorValidator,
+    epochStartHeight: response.epoch_start_height,
+    live,
+    capture33Count,
+    totalStakeYocto: live ? networkTotal.toString() : undefined,
+  };
+  recordValidatorEpoch(feed);
+  return feed;
+}
+
+export async function getPoolOwner(poolId: string) {
+  const ownerId = await readOnlyNear.view<string>(poolId, 'get_owner_id', {});
+  if (!ownerId) throw new Error('This account did not return a staking pool owner.');
+  return ownerId;
+}
+
+export { readOnlyNear };

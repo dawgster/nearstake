@@ -1,0 +1,123 @@
+import { useRef } from 'react';
+import { motion, useMotionValue, useTransform } from 'motion/react';
+import { BadgeCheck, Heart, Info, MoveLeft, X } from 'lucide-react';
+import validatorWorlds from '@/assets/generated/validator-worlds.webp';
+import { formatYoctoNear } from '@/lib/allocation';
+import type { ValidatorProfile } from '@/types';
+
+interface SwipeCardProps {
+  validator: ValidatorProfile;
+  nextValidator?: ValidatorProfile;
+  onSwipe: (direction: 'left' | 'right') => void;
+  onOpenProfile: () => void;
+}
+
+function compactStake(yocto: string) {
+  const whole = BigInt(yocto) / (10n ** 24n);
+  if (whole >= 1000000n) return `${(Number(whole / 10000n) / 100).toLocaleString()}M`;
+  if (whole >= 1000n) return `${(Number(whole / 10n) / 100).toLocaleString()}K`;
+  return formatYoctoNear(BigInt(yocto), 0);
+}
+
+export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: SwipeCardProps) {
+  const dragged = useRef(false);
+  const x = useMotionValue(0);
+  const rotate = useTransform(x, [-240, 0, 240], [-11, 0, 11]);
+  const likeOpacity = useTransform(x, [40, 130], [0, 1]);
+  const passOpacity = useTransform(x, [-130, -40], [1, 0]);
+  const position = `${validator.imagePosition * 33.333}% center`;
+
+  const commitSwipe = (direction: 'left' | 'right') => {
+    onSwipe(direction);
+    x.set(0);
+  };
+
+  return (
+    <div className="deck-shell">
+      {nextValidator && (
+        <div className={`profile-card card-behind accent-${nextValidator.accent}`} aria-hidden="true">
+          <div className="card-media" style={{ backgroundImage: `url(${validatorWorlds})`, backgroundPosition: `${nextValidator.imagePosition * 33.333}% center` }} />
+        </div>
+      )}
+
+      <motion.article
+        className={`profile-card accent-${validator.accent}`}
+        style={{ x, rotate }}
+        drag="x"
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={0.92}
+        onClick={(event) => {
+          if (!dragged.current && !(event.target as HTMLElement).closest('button')) onOpenProfile();
+        }}
+        onDragStart={() => { dragged.current = true; }}
+        whileTap={{ cursor: 'grabbing' }}
+        onDragEnd={(_, info) => {
+          if (info.offset.x > 105) commitSwipe('right');
+          else if (info.offset.x < -105) commitSwipe('left');
+          window.setTimeout(() => { dragged.current = false; }, 0);
+        }}
+      >
+        <motion.div className="swipe-stamp stamp-like" style={{ opacity: likeOpacity }}>SHORTLIST</motion.div>
+        <motion.div className="swipe-stamp stamp-pass" style={{ opacity: passOpacity }}>PASS</motion.div>
+
+        <div className="card-media" style={validator.mediaKind !== 'video' ? {
+          backgroundImage: `linear-gradient(180deg, transparent 45%, rgba(12, 12, 10, .86) 100%), url(${validator.mediaUrl || validatorWorlds})`,
+          backgroundPosition: validator.mediaUrl ? 'center' : position,
+        } : undefined}>
+          {validator.mediaKind === 'video' && validator.mediaUrl && (
+            <video src={validator.mediaUrl} autoPlay muted loop playsInline aria-label={`${validator.accountId} profile video`} />
+          )}
+          <div className="card-topline">
+            <span className="rank-pill">{validator.stakeBand} · rank #{validator.rank}</span>
+            {validator.ownerVerified ? (
+              <span className="verified-pill"><BadgeCheck size={14} /> Owner verified</span>
+            ) : (
+              <span className="chain-pill">Live on-chain stats</span>
+            )}
+          </div>
+          <div className="identity-block">
+            <p className="profile-eyebrow">{validator.title}</p>
+            <h2>{validator.accountId}</h2>
+            <p>{validator.tagline}</p>
+          </div>
+        </div>
+
+        <div className="card-body">
+          <div className="stat-row">
+            <div><span>Performance</span><strong>{validator.uptime.toFixed(2)}%</strong></div>
+            <div><span>Pool fee</span><strong>{validator.feePercent === undefined ? '—' : `${validator.feePercent.toFixed(1)}%`}</strong></div>
+            <div className="stake-stat">
+              <span>Current stake</span>
+              <strong>{compactStake(validator.stakeYocto)} Ⓝ</strong>
+              <div className={`network-share${validator.stakeSharePercent === undefined ? ' pending' : ''}`}>
+                {validator.stakeSharePercent === undefined ? (
+                  <span>Share calculating…</span>
+                ) : (
+                  <><b>{validator.stakeSharePercent.toFixed(2)}%</b><span>network share</span></>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="profile-details">
+            <p>{validator.bio}</p>
+          </div>
+
+          <button className="details-toggle" type="button" onClick={onOpenProfile}>
+            <Info size={15} /> Open full profile
+          </button>
+        </div>
+      </motion.article>
+
+      <div className="swipe-actions">
+        <button className="swipe-button pass" type="button" onClick={() => commitSwipe('left')} aria-label={`Pass on ${validator.accountId}`}>
+          <X size={27} strokeWidth={2.5} />
+        </button>
+        <p><MoveLeft size={14} /> drag <span>or</span> tap</p>
+        <button className="swipe-button like" type="button" onClick={() => commitSwipe('right')} aria-label={`Shortlist ${validator.accountId}`}>
+          <Heart size={25} fill="currentColor" />
+        </button>
+      </div>
+    </div>
+  );
+}

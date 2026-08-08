@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { BadgeCheck, Camera, LoaderCircle, Plus, ShieldCheck, Trash2, Video, X } from 'lucide-react';
+import { verifyNep413Signature } from 'near-kit';
+import { useNearWallet } from 'near-connect-hooks';
+import { profileServiceConfigured, publishValidatorProfile, requestProfileNonce } from '@/lib/profileRepository';
+import { getPoolOwner, readOnlyNear } from '@/lib/validators';
+import type { ProfileMedia, SavedValidatorProfile } from '@/types';
+
+interface OwnerStudioProps {
+  open: boolean;
+  onClose: () => void;
+  onSaved: (profile: SavedValidatorProfile) => void;
+}
+
+const initialFields = {
+  title: 'The independent operator',
+  tagline: 'Tell delegators what makes your pool worth a right swipe.',
+  bio: '',
+  funFact: '',
+};
+
+export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
+  const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
+  const [poolId, setPoolId] = useState('');
+  const [ownerId, setOwnerId] = useState('');
+  const [fields, setFields] = useState(initialFields);
+  const [media, setMedia] = useState<ProfileMedia[]>([{ kind: 'image', url: '' }]);
+  const [checking, setChecking] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const durableProfiles = profileServiceConfigured();
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    const previousOverflow = document.body.style.overflow;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [onClose, open]);
+
+  const checkOwnership = async () => {
+    setChecking(true);
+    setError('');
+    setSaved(false);
+    try {
+      const normalized = poolId.trim().toLowerCase();
+      if (!normalized.includes('.')) throw new Error('Enter a complete pool account, such as your-pool.poolv1.near.');
+      const owner = await getPoolOwner(normalized);
+      setPoolId(normalized);
+      setOwnerId(owner);
+    } catch (ownershipError) {
+      setOwnerId('');
+      setError(ownershipError instanceof Error ? ownershipError.message : 'Could not read this pool contract.');
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const proveAndSave = async () => {
+    setError('');
+    if (!signedAccountId) {
+      await signIn();
+      return;
+    }
+    if (signedAccountId !== ownerId) {
+      setError(`This pool is owned by ${ownerId}. Connect that account to edit its profile.`);
+      return;
+    }
+    const profileMedia = media.filter((item) => item.url.trim()).map((item) => ({ ...item, url: item.url.trim() }));
+    if (profileMedia.some((item) => !/^https:\/\//i.test(item.url))) {
+      setError('Every media URL must use HTTPS.');
+      return;
+    }
+
+    setSigning(true);
+    try {
+      const challenge = await requestProfileNonce(poolId, ownerId);
+      const message = JSON.stringify({
+        action: 'poolside.validator-profile.claim.v1',
+        poolId,
+        ownerId,
+        profile: { ...fields, media: profileMedia },
+      });
+      const params = { message, recipient: challenge.recipient, nonce: challenge.nonce };
+      const signature = await signNEP413Message(params);
+      if (signature.accountId !== ownerId) throw new Error('The signing account did not match the on-chain pool owner.');
+      const verified = await verifyNep413Signature(signature, params, { near: readOnlyNear });
+      if (!verified) throw new Error('NEAR Kit could not verify this signature against the account’s full-access keys.');
+
+      const draft: SavedValidatorProfile = {
+        poolId,
+        ownerId,
+        ...fields,
+        mediaUrl: profileMedia[0]?.url || '',
+        mediaKind: profileMedia[0]?.kind || 'image',
+        media: profileMedia,
+        signature: signature.signature,
+        publicKey: signature.publicKey,
+        verifiedAt: new Date().toISOString(),
+      };
+      const publication = await publishValidatorProfile({
+        profile: draft,
+        message,
+        nonceBase64: challenge.nonceBase64,
+        nonceId: challenge.nonceId,
+        recipient: challenge.recipient,
+      });
+      onSaved(publication.profile);
+      setSaved(true);
+    } catch (proofError) {
+      setError(proofError instanceof Error ? proofError.message : 'The ownership proof was not completed.');
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
+          <motion.section className="owner-studio" initial={{ opacity: 0, y: 35, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 25, scale: .98 }} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="studio-title">
+            <button ref={closeButtonRef} className="modal-close" type="button" onClick={onClose} aria-label="Close owner studio"><X /></button>
+            <div className="studio-intro">
+              <p className="kicker">For validator owners</p>
+              <h2 id="studio-title">Make your pool<br />impossible to forget.</h2>
+              <p>We read your pool’s owner from mainnet, then ask that account to sign the exact profile payload.</p>
+              <div className="proof-flow">
+                <span>1</span><p><strong>Check pool</strong>Read <code>get_owner_id</code></p>
+                <span>2</span><p><strong>Sign profile</strong>NEP-413, no gas</p>
+                <span>3</span><p><strong>Publish</strong>Verified badge + media</p>
+              </div>
+              <p className="demo-note">{durableProfiles
+                ? 'Durable profile service connected. The server issues one-time nonces and decides which signed profiles and media are published.'
+                : 'Local profile mode: the ownership proof is verified, but the profile only exists in this browser. Configure VITE_PROFILE_API_BASE_URL for durable nonces, moderation, and publication.'}</p>
+            </div>
+
+            <div className="studio-form">
+              <label>Staking pool account<div className="inline-field"><input value={poolId} onChange={(event) => { setPoolId(event.target.value); setOwnerId(''); }} placeholder="your-pool.poolv1.near" /><button type="button" onClick={() => void checkOwnership()} disabled={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button></div></label>
+
+              {ownerId && <div className="owner-result"><BadgeCheck size={18} /><span>On-chain owner<strong>{ownerId}</strong></span></div>}
+
+              <div className="two-fields">
+                <label>Profile headline<input value={fields.title} onChange={(event) => setFields({ ...fields, title: event.target.value })} maxLength={54} /></label>
+                <label>Short tagline<input value={fields.tagline} onChange={(event) => setFields({ ...fields, tagline: event.target.value })} maxLength={96} /></label>
+              </div>
+              <label>About the operation<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} placeholder="Team, setup, values, community…" rows={3} maxLength={280} /></label>
+              <label>One fun fact<input value={fields.funFact} onChange={(event) => setFields({ ...fields, funFact: event.target.value })} placeholder="Our failover node has a better sleep schedule than we do." maxLength={120} /></label>
+
+              <div className="gallery-heading">
+                <div><span>Profile gallery</span><small>Up to 6 swipeable photos or videos</small></div>
+                {media.length < 6 && <button type="button" onClick={() => setMedia((items) => [...items, { kind: 'image', url: '' }])}><Plus size={14} /> Add media</button>}
+              </div>
+              <div className="media-list">
+                {media.map((item, index) => (
+                  <div className="media-field" key={`${index}-${item.kind}`}>
+                    <div className="media-kind">
+                      <button className={item.kind === 'image' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'image' } : entry))}><Camera size={15} /> Photo</button>
+                      <button className={item.kind === 'video' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'video' } : entry))}><Video size={15} /> Video</button>
+                    </div>
+                    <input aria-label={`Profile media URL ${index + 1}`} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://…" />
+                    {media.length > 1 && <button className="remove-media" type="button" onClick={() => setMedia((items) => items.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove media ${index + 1}`}><Trash2 size={15} /></button>}
+                  </div>
+                ))}
+              </div>
+
+              {media.some((item) => item.url && /^https:\/\//i.test(item.url)) && (
+                <div className="media-previews">
+                  {media.filter((item) => item.url && /^https:\/\//i.test(item.url)).map((item, index) => (
+                    <div className="media-preview" key={`${item.url}-${index}`}>
+                      {item.kind === 'image' ? <img src={item.url} alt={`Profile preview ${index + 1}`} /> : <video src={item.url} controls muted />}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {error && <div className="studio-error" role="alert">{error}</div>}
+              {saved && <div className="studio-success"><BadgeCheck size={18} /> {durableProfiles ? 'Signed profile published by the profile service.' : 'Signed profile saved to this browser.'}</div>}
+
+              <button className="primary-action" type="button" onClick={() => void proveAndSave()} disabled={!ownerId || signing}>
+                {signing ? <><LoaderCircle className="spin" size={18} /> Verifying signature…</> : <><ShieldCheck size={18} /> {signedAccountId ? 'Prove ownership & save' : 'Connect owner wallet'}</>}
+              </button>
+            </div>
+          </motion.section>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

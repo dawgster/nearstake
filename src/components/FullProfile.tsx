@@ -1,0 +1,177 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Heart, Play, ShieldCheck, X } from 'lucide-react';
+import validatorWorlds from '@/assets/generated/validator-worlds.webp';
+import { formatYoctoNear } from '@/lib/allocation';
+import { getValidatorTrend } from '@/lib/validatorHistory';
+import type { ProfileMedia, ValidatorProfile } from '@/types';
+
+interface FullProfileProps {
+  validator?: ValidatorProfile;
+  onClose: () => void;
+  onDecision: (direction: 'left' | 'right') => void;
+}
+
+interface DisplayMedia extends ProfileMedia {
+  position?: number;
+}
+
+function compactStake(yocto: string) {
+  const whole = BigInt(yocto) / (10n ** 24n);
+  if (whole >= 1000000n) return `${(Number(whole / 10000n) / 100).toLocaleString()}M`;
+  if (whole >= 1000n) return `${(Number(whole / 10n) / 100).toLocaleString()}K`;
+  return formatYoctoNear(BigInt(yocto), 0);
+}
+
+export function FullProfile({ validator, onClose, onDecision }: FullProfileProps) {
+  const [mediaIndex, setMediaIndex] = useState(0);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const media = useMemo<DisplayMedia[]>(() => {
+    if (!validator) return [];
+    if (validator.media?.length) return validator.media;
+    return Array.from({ length: 4 }, (_, index) => ({
+      kind: 'image' as const,
+      url: validatorWorlds,
+      position: (validator.imagePosition + index) % 4,
+    }));
+  }, [validator]);
+
+  const previousMedia = () => setMediaIndex((index) => (index - 1 + media.length) % media.length);
+  const nextMedia = () => setMediaIndex((index) => (index + 1) % media.length);
+
+  useEffect(() => {
+    setMediaIndex(0);
+  }, [validator?.accountId]);
+
+  useEffect(() => {
+    if (!validator) return undefined;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    const previousOverflow = document.body.style.overflow;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+      if (event.key === 'ArrowLeft') setMediaIndex((index) => (index - 1 + media.length) % media.length);
+      if (event.key === 'ArrowRight') setMediaIndex((index) => (index + 1) % media.length);
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [media.length, onClose, validator]);
+
+  const activeMedia = media[mediaIndex];
+  const trend = validator ? getValidatorTrend(validator.accountId) : undefined;
+
+  return (
+    <AnimatePresence>
+      {validator && activeMedia && (
+        <motion.div className="profile-modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
+          <motion.article className="full-profile" initial={{ opacity: 0, y: 28, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 18, scale: .98 }} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="full-profile-name">
+            <button ref={closeButtonRef} className="profile-close" type="button" onClick={onClose} aria-label="Close full profile"><X size={21} /></button>
+
+            <section className="profile-gallery">
+              <div className="gallery-progress" aria-label={`Media ${mediaIndex + 1} of ${media.length}`}>
+                {media.map((_, index) => <button key={index} className={index === mediaIndex ? 'active' : ''} type="button" onClick={() => setMediaIndex(index)} aria-label={`Show media ${index + 1}`} />)}
+              </div>
+
+              <AnimatePresence mode="wait">
+                <motion.div
+                  className="gallery-slide"
+                  key={`${validator.accountId}-${mediaIndex}`}
+                  initial={{ opacity: 0, x: 28 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -28 }}
+                  drag="x"
+                  dragConstraints={{ left: 0, right: 0 }}
+                  dragElastic={.7}
+                  onDragEnd={(_, info) => {
+                    if (info.offset.x < -50) nextMedia();
+                    if (info.offset.x > 50) previousMedia();
+                  }}
+                  style={activeMedia.kind === 'image' ? {
+                    backgroundImage: `linear-gradient(180deg, rgba(0,0,0,.04), rgba(0,0,0,.38)), url(${activeMedia.url})`,
+                    backgroundPosition: activeMedia.position === undefined ? 'center' : `${activeMedia.position * 33.333}% center`,
+                  } : undefined}
+                >
+                  {activeMedia.kind === 'video' && <video src={activeMedia.url} autoPlay muted loop playsInline controls />}
+                  {activeMedia.kind === 'video' && <span className="video-label"><Play size={13} fill="currentColor" /> Video</span>}
+                </motion.div>
+              </AnimatePresence>
+
+              {media.length > 1 && (
+                <div className="gallery-controls">
+                  <button type="button" onClick={previousMedia} aria-label="Previous media"><ArrowLeft /></button>
+                  <span>Swipe media</span>
+                  <button type="button" onClick={nextMedia} aria-label="Next media"><ArrowRight /></button>
+                </div>
+              )}
+
+              <div className="gallery-identity">
+                <p>{validator.title}</p>
+                <h2 id="full-profile-name">{validator.accountId}</h2>
+                <span className={`band-label band-${validator.stakeBand}`}>{validator.stakeBand} pool · rank #{validator.rank}</span>
+              </div>
+            </section>
+
+            <section className="profile-story">
+              <div className="profile-story-head">
+                <div>
+                  <p className="kicker">The full profile</p>
+                  <h3>{validator.tagline}</h3>
+                </div>
+                {validator.ownerVerified ? <span className="story-verified"><BadgeCheck size={17} /> {validator.profilePublication === 'remote' ? 'Published owner profile' : 'Owner proof · local'}</span> : <span className="story-verified chain"><ShieldCheck size={17} /> On-chain stats</span>}
+              </div>
+
+              <div className="full-stat-grid">
+                <div className="stake-stat">
+                  <span>Current stake</span>
+                  <strong>{compactStake(validator.stakeYocto)} Ⓝ</strong>
+                  <div className={`network-share${validator.stakeSharePercent === undefined ? ' pending' : ''}`}>
+                    {validator.stakeSharePercent === undefined ? (
+                      <span>Share calculating…</span>
+                    ) : (
+                      <><b>{validator.stakeSharePercent.toFixed(2)}%</b><span>network share</span></>
+                    )}
+                  </div>
+                </div>
+                <div><span>Epoch performance</span><strong>{validator.uptime.toFixed(2)}%</strong><small>Blocks + chunks produced</small></div>
+                <div><span>Pool fee</span><strong>{validator.feePercent === undefined ? '—' : `${validator.feePercent.toFixed(1)}%`}</strong><small>On-chain reward fee</small></div>
+              </div>
+
+              <div className="story-section"><span>About</span><p>{validator.bio}</p></div>
+              <div className="story-split">
+                <div className="story-section"><span>Fun fact</span><p>{validator.funFact}</p></div>
+                <div className="story-section"><span>Good match for</span><p>{validator.idealDelegator}</p></div>
+              </div>
+              <div className="production-grid">
+                <div><span>Blocks this epoch</span><strong>{validator.blocksProduced.toLocaleString()} <em>/ {validator.blocksExpected.toLocaleString()}</em></strong></div>
+                <div><span>Chunks this epoch</span><strong>{validator.chunksProduced.toLocaleString()} <em>/ {validator.chunksExpected.toLocaleString()}</em></strong></div>
+              </div>
+
+              <div className="epoch-scorecard">
+                <div className="scorecard-heading"><span>Multi-epoch scorecard</span><small>{trend?.observedEpochs ?? 0} epoch{trend?.observedEpochs === 1 ? '' : 's'} observed by this browser</small></div>
+                {(trend?.observedEpochs ?? 0) < 2 ? (
+                  <p>One live sample is saved. Trends appear after this browser observes the validator in another epoch.</p>
+                ) : (
+                  <div>
+                    <span><small>Stake change</small><strong>{trend?.stakeChangePercent === undefined ? '—' : `${trend.stakeChangePercent >= 0 ? '+' : ''}${trend.stakeChangePercent.toFixed(2)}%`}</strong></span>
+                    <span><small>Performance</small><strong>{trend?.performanceChange === undefined ? '—' : `${trend.performanceChange >= 0 ? '+' : ''}${trend.performanceChange.toFixed(2)} pp`}</strong></span>
+                    <span><small>Rank movement</small><strong>{trend?.rankChange === undefined ? '—' : trend.rankChange === 0 ? 'Flat' : `${trend.rankChange > 0 ? '↑' : '↓'} ${Math.abs(trend.rankChange)}`}</strong></span>
+                  </div>
+                )}
+              </div>
+
+              <div className="profile-decisions">
+                <button className="profile-pass" type="button" onClick={() => onDecision('left')}><X size={22} /> Pass</button>
+                <button className="profile-like" type="button" onClick={() => onDecision('right')}><Heart size={20} fill="currentColor" /> Shortlist</button>
+              </div>
+            </section>
+          </motion.article>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

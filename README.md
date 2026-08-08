@@ -1,0 +1,85 @@
+# Poolside
+
+Poolside is a playful NEAR validator discovery and direct-staking prototype. People swipe through active mainnet staking pools, shortlist the ones they like, tune allocation weights, and submit one `deposit_and_stake` transaction per pool from their own wallet.
+
+## What works
+
+- Live current-validator data through `near-kit` and the NEAR `validators` RPC.
+- Pool owner and reward-fee reads through the standard staking-pool `get_owner_id` and `get_reward_fee_fraction` view methods.
+- NEAR Connect wallet attachment with `near-connect-hooks` and `@hot-labs/near-connect`.
+- Pointer, touch, button, and keyboard swiping.
+- An uncapped shuffled feed of every healthy active pool-shaped validator below the capture coalition. Validators arrive in repeating 2 established / 3 mid-sized / 5 emerging waves while those bands have enough candidates, so smaller pools remain prominent.
+- A ten-match discovery goal with an early exit: the tenth right-swipe completes discovery automatically, but any non-empty shortlist—including one pool—can open the allocation builder immediately.
+- Current stake, active-stake share, and a live concentration challenge showing the smallest validator coalition that controls 33% of active stake.
+- A concentration guard that excludes that entire top 33% capture coalition from the swipe feed before randomization.
+- Tinder-style full profiles with a swipeable photo/video story, richer validator production stats, and pass/shortlist decisions.
+- Adjustable percentages that always total 100%.
+- Exact string/`bigint` NEAR-to-yoctoNEAR conversion and deterministic residual allocation.
+- Batched wallet review for direct `deposit_and_stake` calls.
+- A dedicated Meta Pool Votes distribution mode that reads unused mpDAO voting power and existing validator positions, then plans `vote`, `rebalance`, and `unvote` calls against `mpdao-vote.near` under the `metastaking.app` validator application.
+- A wallet-aware **My stake** dashboard that discovers existing pool relationships, verifies balances directly on each pool contract, and separates currently staked, cooling-down, and withdrawable NEAR.
+- Partial or full unstaking, one-click withdrawal of ready balances, and a resumable rebalance route from an existing pool into the saved validator mix.
+- A wallet-aware **Control room** with an activity ledger, NEAR `FINAL` reconciliation, transaction receipts, an action inbox, target-versus-actual drift, and staged rebalance amounts.
+- Diversification impact previews showing validator count, largest exposure, and effective validator count before the wallet opens.
+- Meta Pool vote-expiry monitoring and the contract's exact `refresh_vote_timestamps` flow with its required 0.01 NEAR deposit.
+- Browser-observed multi-epoch validator scorecards. The UI states the number of samples and does not invent historical windows it has not observed.
+- Validator owner studio with on-chain owner lookup, NEP-413 profile signing, NEAR Kit signature/key verification, and a gallery of up to six photo or video URLs. A configurable profile-service boundary supplies durable one-time nonces and publication.
+- Responsive desktop and mobile layouts.
+
+## Run it
+
+```bash
+npm install
+npm run dev
+```
+
+Validation:
+
+```bash
+npm run typecheck
+npm test
+npm run lint
+npm run build
+```
+
+## Safety model
+
+Poolside is self-custodial: it never receives or holds funds. A connected wallet signs the direct staking transactions. The amount planner keeps a 0.25 NEAR UI reserve for gas and serializes attached deposits as exact yoctoNEAR strings.
+
+Meta Pool mode does not directly move or stake the user's NEAR. It changes mpDAO voting positions that influence Meta Pool's vote-directed validator allocation. Poolside reads the current on-chain position immediately before submission, expresses voting power as exact 24-decimal integers, releases decreases before increases, and uses absolute `rebalance` targets for existing positions. Meta Pool still determines validator eligibility and applies delegation gradually under its own rules.
+
+The portfolio uses FastNEAR only to discover pools an account has interacted with. Every displayed balance and withdrawal flag comes from that pool's authoritative `get_account` view. Before staking, voting, unstaking, refreshing, or withdrawing, Poolside records the intent. Wallet outcomes remain submitted or unknown until the Control Room checks the transaction and all receipts at NEAR `FINAL`; an interrupted wallet flow is never labeled failed merely because the browser did not receive a response. Rebalancing is intentionally not presented as atomic: unstake, wait four epochs, withdraw, and restake are separate wallet-approved stages. To avoid resetting a combined cooldown, Poolside asks the user to finish an existing unstake/withdraw cycle on a pool before starting another one there.
+
+The validator-owner studio proves that the signing account matches the pool contract's on-chain owner and cryptographically verifies the NEP-413 signature. Set `VITE_PROFILE_API_BASE_URL` to use the production service contract documented in [`docs/profile-api.md`](docs/profile-api.md). Without it, the app explicitly uses browser-local profile mode. The profile service is responsible for:
+
+- a backend-issued, single-use nonce with replay protection;
+- durable signature/profile storage and an audit history;
+- media upload storage, content validation, moderation, and abuse controls;
+- server-side signature and pool-owner re-verification;
+- a profile update/revocation policy.
+
+Copy `.env.example` to `.env` and set the service URL for durable profile publication.
+
+## Data and product notes
+
+The feed shows current epoch production performance and pool fee—not a predicted APY. Poolside waits for current mainnet data, groups healthy pool-shaped validators into stake-size bands, randomizes within each band, and interleaves every candidate in 2/3/5 waves. No artificial card cap is applied. Emerging pools make up half of each complete wave while enough remain, so discovery is not dominated by the biggest operators. Pool metadata loads lazily for the visible profile, and every selected pool must pass a fresh standard staking-pool compatibility check before direct staking reaches the wallet. It is still a discovery interface, not a recommendation engine or investment advice.
+
+The 33% capture line is recalculated from the entire current validator set, not just the pools in the feed. It is the minimum number of largest validators whose combined active stake reaches at least one-third of the network total. Poolside excludes every validator in that top coalition—including the validator whose stake crosses the threshold—before compatibility checks and randomized stake-band ordering. A higher count signals a more distributed stake set.
+
+Direct staking has a delayed exit: unstaking generally requires four epochs before withdrawal. Users should review validator performance, fees, and pool behavior themselves.
+
+## Primary references
+
+- [NEAR wallet login and NEAR Connect](https://docs.near.org/web3-apps/tutorials/wallet-login)
+- [NEAR protocol RPC](https://docs.near.org/api/rpc/introduction)
+- [NEAR AI agent skills](https://docs.near.org/getting-started/tools-for-ai)
+- [NEAR reference staking pool](https://github.com/near/core-contracts/tree/master/staking-pool)
+- [NEAR validator staking and the unstake lifecycle](https://docs.near.org/protocol/network/staking)
+- [FastNEAR account staking discovery](https://docs.fastnear.com/api/v1/account-staking)
+- [near-kit](https://github.com/r-near/near-kit)
+- [Meta Pool validator voting](https://docs.metapool.app/master/meta-pool-ecosystem/vote-governance/vote-for-validators)
+- [Meta Pool voting contract source](https://github.com/Meta-Pool/mpdao-vote-contracts)
+
+## Generated artwork
+
+The project-owned panorama at `src/assets/generated/validator-worlds.webp` was created with OpenAI's built-in image generation tool, then converted to WebP for the web build. It depicts four connected validator “personalities”: a desert solar outpost, a mossy data garden, a coastal observatory, and a community workshop.

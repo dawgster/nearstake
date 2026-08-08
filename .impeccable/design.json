@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-07-21T08:47:08Z",
+  "title": "Design System: Poolside",
+  "extensions": {
+    "colorMeta": {
+      "pool-paper": { "role": "neutral", "displayName": "Pool Paper", "canonical": "oklch(95.3% 0.016 86.4)", "tonalRamp": ["oklch(15% 0.016 86.4)", "oklch(27% 0.016 86.4)", "oklch(39% 0.016 86.4)", "oklch(51% 0.016 86.4)", "oklch(63% 0.016 86.4)", "oklch(75% 0.016 86.4)", "oklch(87% 0.016 86.4)", "oklch(95% 0.016 86.4)"] },
+      "deep-paper": { "role": "neutral", "displayName": "Deep Paper", "canonical": "oklch(90.9% 0.022 83.3)", "tonalRamp": ["oklch(15% 0.022 83.3)", "oklch(27% 0.022 83.3)", "oklch(39% 0.022 83.3)", "oklch(51% 0.022 83.3)", "oklch(63% 0.022 83.3)", "oklch(75% 0.022 83.3)", "oklch(87% 0.022 83.3)", "oklch(95% 0.022 83.3)"] },
+      "panel-surface": { "role": "neutral", "displayName": "Panel Surface", "canonical": "oklch(98.6% 0.014 84.6)", "tonalRamp": ["oklch(15% 0.014 84.6)", "oklch(27% 0.014 84.6)", "oklch(39% 0.014 84.6)", "oklch(51% 0.014 84.6)", "oklch(63% 0.014 84.6)", "oklch(75% 0.014 84.6)", "oklch(87% 0.014 84.6)", "oklch(95% 0.014 84.6)"] },
+      "main-ink": { "role": "neutral", "displayName": "Main Ink", "canonical": "oklch(19% 0.006 106.9)", "tonalRamp": ["oklch(15% 0.006 106.9)", "oklch(27% 0.006 106.9)", "oklch(39% 0.006 106.9)", "oklch(51% 0.006 106.9)", "oklch(63% 0.006 106.9)", "oklch(75% 0.006 106.9)", "oklch(87% 0.006 106.9)", "oklch(95% 0.006 106.9)"] },
+      "evidence-gray": { "role": "neutral", "displayName": "Evidence Gray", "canonical": "oklch(51.8% 0.015 86.9)", "tonalRamp": ["oklch(15% 0.015 86.9)", "oklch(27% 0.015 86.9)", "oklch(39% 0.015 86.9)", "oklch(51% 0.015 86.9)", "oklch(63% 0.015 86.9)", "oklch(75% 0.015 86.9)", "oklch(87% 0.015 86.9)", "oklch(95% 0.015 86.9)"] },
+      "match-tomato": { "role": "primary", "displayName": "Match Tomato", "canonical": "oklch(64.7% 0.202 31.6)", "tonalRamp": ["oklch(15% 0.202 31.6)", "oklch(27% 0.202 31.6)", "oklch(39% 0.202 31.6)", "oklch(51% 0.202 31.6)", "oklch(63% 0.202 31.6)", "oklch(75% 0.202 31.6)", "oklch(87% 0.202 31.6)", "oklch(95% 0.202 31.6)"] },
+      "mainnet-cobalt": { "role": "secondary", "displayName": "Mainnet Cobalt", "canonical": "oklch(51.9% 0.223 264.5)", "tonalRamp": ["oklch(15% 0.223 264.5)", "oklch(27% 0.223 264.5)", "oklch(39% 0.223 264.5)", "oklch(51% 0.223 264.5)", "oklch(63% 0.223 264.5)", "oklch(75% 0.223 264.5)", "oklch(87% 0.223 264.5)", "oklch(95% 0.223 264.5)"] },
+      "validator-moss": { "role": "secondary", "displayName": "Validator Moss", "canonical": "oklch(51.8% 0.087 132.5)", "tonalRamp": ["oklch(15% 0.087 132.5)", "oklch(27% 0.087 132.5)", "oklch(39% 0.087 132.5)", "oklch(51% 0.087 132.5)", "oklch(63% 0.087 132.5)", "oklch(75% 0.087 132.5)", "oklch(87% 0.087 132.5)", "oklch(95% 0.087 132.5)"] },
+      "shortlist-saffron": { "role": "secondary", "displayName": "Shortlist Saffron", "canonical": "oklch(82.3% 0.155 86.5)", "tonalRamp": ["oklch(15% 0.155 86.5)", "oklch(27% 0.155 86.5)", "oklch(39% 0.155 86.5)", "oklch(51% 0.155 86.5)", "oklch(63% 0.155 86.5)", "oklch(75% 0.155 86.5)", "oklch(87% 0.155 86.5)", "oklch(95% 0.155 86.5)"] },
+      "meta-lime": { "role": "tertiary", "displayName": "Meta Lime", "canonical": "oklch(90.8% 0.198 123.2)", "tonalRamp": ["oklch(15% 0.198 123.2)", "oklch(27% 0.198 123.2)", "oklch(39% 0.198 123.2)", "oklch(51% 0.198 123.2)", "oklch(63% 0.198 123.2)", "oklch(75% 0.198 123.2)", "oklch(87% 0.198 123.2)", "oklch(95% 0.198 123.2)"] },
+      "meta-ink": { "role": "tertiary", "displayName": "Meta Ink", "canonical": "oklch(20.1% 0.019 252.1)", "tonalRamp": ["oklch(15% 0.019 252.1)", "oklch(27% 0.019 252.1)", "oklch(39% 0.019 252.1)", "oklch(51% 0.019 252.1)", "oklch(63% 0.019 252.1)", "oklch(75% 0.019 252.1)", "oklch(87% 0.019 252.1)", "oklch(95% 0.019 252.1)"] },
+      "live-green": { "role": "success", "displayName": "Live Green", "canonical": "oklch(65.1% 0.143 149.1)", "tonalRamp": ["oklch(15% 0.143 149.1)", "oklch(27% 0.143 149.1)", "oklch(39% 0.143 149.1)", "oklch(51% 0.143 149.1)", "oklch(63% 0.143 149.1)", "oklch(75% 0.143 149.1)", "oklch(87% 0.143 149.1)", "oklch(95% 0.143 149.1)"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Major discovery and workflow heroes." },
+      "headline": { "displayName": "Headline", "purpose": "Empty states and major panel moments." },
+      "title": { "displayName": "Title", "purpose": "Panel and section headings." },
+      "body": { "displayName": "Body", "purpose": "Guidance and explanatory copy." },
+      "label": { "displayName": "Evidence Label", "purpose": "Epochs, fees, state, and compact navigation." },
+      "accent": { "displayName": "Flirtatious Accent", "purpose": "Short emotional phrases and numeric moments." }
+    },
+    "shadows": [
+      { "name": "action-offset", "value": "3px 3px 0 #141411", "purpose": "Compact selected actions and shortcuts." },
+      { "name": "primary-action-lift", "value": "4px 4px 0 #141411", "purpose": "Main calls to action." },
+      { "name": "panel-offset", "value": "5px 6px 0 rgba(20,20,17,.12)", "purpose": "Operational panels and grouped data." },
+      { "name": "deck-offset", "value": "8px 10px 0 rgba(20,20,17,.1)", "purpose": "The signature draggable validator card only." },
+      { "name": "modal-depth", "value": "12px 14px 0 rgba(0,0,0,.5)", "purpose": "Large overlays such as Owner Studio." }
+    ],
+    "motion": [
+      { "name": "state-fast", "value": "180ms ease-out", "purpose": "Button, link, and control feedback." },
+      { "name": "state-standard", "value": "240ms ease-out", "purpose": "Card decisions and focused state changes." },
+      { "name": "progress", "value": "300ms ease", "purpose": "Progress tracks and measured state updates." }
+    ],
+    "breakpoints": [
+      { "name": "compact-desktop", "value": "1100px" },
+      { "name": "mobile", "value": "760px" },
+      { "name": "narrow-mobile", "value": "390px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main task action with tomato fill and a tactile ink offset.",
+      "html": "<button class=\"ds-primary-action\">Build my validator mix</button>",
+      "css": ".ds-primary-action { min-height: 50px; padding: 0 20px; border: 1px solid var(--ink, #141411); background: var(--tomato, #f04e35); color: var(--ink, #141411); font-family: var(--display, 'Chivo', sans-serif); font-size: 12px; font-weight: 800; cursor: pointer; box-shadow: 4px 4px 0 var(--ink, #141411); transition: transform .18s cubic-bezier(.25,1,.5,1), box-shadow .18s cubic-bezier(.25,1,.5,1); } .ds-primary-action:hover { transform: translate(-1px, -2px); box-shadow: 6px 6px 0 var(--ink, #141411); } .ds-primary-action:focus-visible { outline: 3px solid var(--cobalt, #2457e6); outline-offset: 3px; }"
+    },
+    {
+      "name": "Wallet Button",
+      "kind": "button",
+      "refersTo": "button-wallet",
+      "description": "Persistent wallet control with a familiar full-pill silhouette.",
+      "html": "<button class=\"ds-wallet-button\"><span class=\"ds-wallet-dot\"></span>Connect wallet</button>",
+      "css": ".ds-wallet-button { min-height: 42px; padding: 0 17px; border: 1px solid var(--ink, #141411); border-radius: 999px; background: var(--ink, #141411); color: var(--paper, #f4efe4); display: inline-flex; align-items: center; gap: 9px; font-family: var(--display, 'Chivo', sans-serif); font-size: 12px; font-weight: 700; cursor: pointer; transition: transform .18s ease-out; } .ds-wallet-button:hover { transform: translateY(-2px); } .ds-wallet-button:focus-visible { outline: 3px solid var(--saffron, #f1bd32); outline-offset: 3px; } .ds-wallet-dot { width: 8px; height: 8px; border-radius: 50%; background: #44a75d; }"
+    },
+    {
+      "name": "Evidence Chip",
+      "kind": "chip",
+      "refersTo": "chip-evidence",
+      "description": "Compact mono capsule for stake share and other verifiable facts.",
+      "html": "<span class=\"ds-evidence-chip\"><strong>0.42%</strong> network share</span>",
+      "css": ".ds-evidence-chip { min-height: 22px; padding: 3px 7px; border: 1px solid var(--ink, #141411); border-radius: 999px; background: var(--saffron, #f1bd32); color: var(--ink, #141411); display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono, 'DM Mono', monospace); font-size: 7px; font-weight: 700; letter-spacing: .015em; text-transform: uppercase; } .ds-evidence-chip strong { font-size: 10px; letter-spacing: -.03em; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "field-default",
+      "description": "Square paper field with a saffron focus ring.",
+      "html": "<label class=\"ds-field-label\">Staking pool account<input class=\"ds-text-field\" value=\"validator.poolv1.near\" /></label>",
+      "css": ".ds-field-label { display: grid; gap: 7px; color: var(--ink, #141411); font-family: var(--mono, 'DM Mono', monospace); font-size: 8px; letter-spacing: .04em; text-transform: uppercase; } .ds-text-field { width: 100%; padding: 11px 12px; border: 1px solid var(--line, rgba(20,20,17,.16)); border-radius: 0; background: #fffaf0; color: var(--ink, #141411); font-family: var(--display, 'Chivo', sans-serif); font-size: 11px; text-transform: none; outline: 0; } .ds-text-field:focus { border-color: var(--ink, #141411); box-shadow: 0 0 0 2px var(--saffron, #f1bd32); }"
+    },
+    {
+      "name": "Top Navigation",
+      "kind": "nav",
+      "description": "Compact operational navigation with separate control, stake, and wallet affordances.",
+      "html": "<nav class=\"ds-top-nav\"><strong>POOLSIDE</strong><span>Swipe right on decentralization</span><button>My stake</button></nav>",
+      "css": ".ds-top-nav { min-height: 76px; padding: 0 28px; border-bottom: 1px solid var(--line, rgba(20,20,17,.16)); display: flex; align-items: center; justify-content: space-between; gap: 18px; color: var(--ink, #141411); font-family: var(--display, 'Chivo', sans-serif); } .ds-top-nav > span { color: var(--muted, #6c685f); font-family: var(--mono, 'DM Mono', monospace); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; } .ds-top-nav button { min-height: 36px; padding: 0 12px; border: 1px solid var(--ink, #141411); background: var(--saffron, #f1bd32); font-family: var(--mono, 'DM Mono', monospace); font-size: 8px; font-weight: 700; text-transform: uppercase; box-shadow: 2px 2px 0 var(--ink, #141411); cursor: pointer; } .ds-top-nav button:focus-visible { outline: 3px solid var(--cobalt, #2457e6); outline-offset: 3px; }"
+    },
+    {
+      "name": "Validator Profile Card",
+      "kind": "custom",
+      "refersTo": "card-profile",
+      "description": "Signature dating-deck surface pairing identity with live evidence.",
+      "html": "<article class=\"ds-profile-card\"><div class=\"ds-profile-media\"><span>Emerging · rank #42</span><h2>validator.poolv1.near</h2></div><div class=\"ds-profile-body\"><small>PERFORMANCE</small><strong>99.94%</strong><p>Current epoch evidence with a little personality.</p></div></article>",
+      "css": ".ds-profile-card { width: min(360px, 100%); overflow: hidden; border: 1px solid rgba(20,20,17,.7); border-radius: 16px 16px 12px 12px; background: #fffaf0; color: var(--ink, #141411); box-shadow: 8px 10px 0 rgba(20,20,17,.1); font-family: var(--display, 'Chivo', sans-serif); } .ds-profile-media { min-height: 220px; padding: 18px 22px; background: var(--cobalt, #2457e6); color: #fff; display: flex; flex-direction: column; justify-content: space-between; } .ds-profile-media span, .ds-profile-body small { font-family: var(--mono, 'DM Mono', monospace); font-size: 10px; letter-spacing: .05em; text-transform: uppercase; } .ds-profile-media h2 { margin: 0; font-size: 28px; line-height: 1; letter-spacing: -.04em; overflow-wrap: anywhere; } .ds-profile-body { padding: 19px 22px 14px; } .ds-profile-body strong { display: block; margin-top: 6px; font-size: 18px; } .ds-profile-body p { color: var(--muted, #6c685f); font-size: 13px; line-height: 1.5; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Validator Dating Deck",
+    "overview": "Poolside feels like a physical deck of promising candidates laid beside a compact scorecard. The system uses playful profile language, bold printed color, and tactile controls to invite exploration; live validator evidence, wallet state, and protocol constraints stay close enough to keep every decision grounded. The interface is expressive without becoming speculative. It favors paper-like surfaces, ink borders, asymmetrical offset shadows, and compact evidence labels over glossy crypto effects. It explicitly rejects casino-like crypto hype and needlessly dense institutional finance UI. Layouts are task-led: a three-column discovery table on wide screens, focused two-column workspaces for planning and management, and a single-column flow on mobile. Motion communicates swipe direction, progress, loading, and modal state in roughly 180–300 ms, with reduced-motion alternatives required.",
+    "keyCharacteristics": [
+      "Tactile, print-like surfaces with crisp ink structure",
+      "Playful dating language paired with literal staking evidence",
+      "Bright named accents assigned to actions, modes, and validator identity",
+      "Compact mono labels for on-chain facts and operational status",
+      "Responsive layouts that preserve the primary task before secondary context"
+    ],
+    "rules": [
+      { "name": "The Evidence Color Rule", "body": "Accent color must communicate an action, workflow, identity, or state; it is never ambient decoration.", "section": "colors" },
+      { "name": "The Meta Pool Boundary Rule", "body": "Meta Lime and Meta Ink stay inside Meta Pool voting contexts and must not replace Poolside's tomato primary action.", "section": "colors" },
+      { "name": "The Two Voices Rule", "body": "Chivo speaks for the product, Alegreya flirts, and DM Mono verifies; do not let the accent serif or mono face take over whole workflows.", "section": "typography" },
+      { "name": "The Tracking Floor Rule", "body": "New display styles never tighten beyond -0.04em, even where older selectors are more aggressive.", "section": "typography" },
+      { "name": "The Honest Benchmark Rule", "body": "Distribution claims must name their benchmark, expose the concentration method, and say less or more concentrated instead of using an unqualified diversity percentage. Explain the U-shaped balance point and keep the score tied to displayed whole-percent weights.", "section": "data visualization" },
+      { "name": "The Disclosed House Suggestion Rule", "body": "A creator-validator suggestion must be labeled as coming from Poolside, stay optional, verify compatibility on click, and never alter allocation weights before explicit user action. Ten is the normal shortlist cap; only a list containing the creator pool may reach eleven.", "section": "interaction" },
+      { "name": "The Stable Rebalance Rule", "body": "Allocation sliders rebalance other validators from an interaction-start snapshot so proportional changes are reversible and intermediate integer rounding cannot compound.", "section": "interaction" },
+      { "name": "The Physical Shadow Rule", "body": "Use compact offset shadows for tactile state. Bordered containers do not receive decorative wide blur.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep playful dating language close to literal validator evidence and direct wallet consequences.",
+      "Do use Match Tomato for the main discovery action and Shortlist Saffron for supporting selection states.",
+      "Do use DM Mono for epochs, fees, percentages, status, and compact navigation—not for long prose.",
+      "Do preserve one-pixel ink structure and short 3–8px offset shadows when a surface needs tactile depth.",
+      "Do meet WCAG 2.2 AA, provide visible focus, honor reduced motion, and pair every status color with text or an icon.",
+      "Do keep new display tracking at or above -0.04em and test long validator account IDs at every breakpoint."
+    ],
+    "donts": [
+      "Don't resemble casino-like crypto hype: no speculative urgency, neon trading theatrics, or implied returns.",
+      "Don't turn Poolside into a needlessly dense institutional finance dashboard; progressively reveal protocol detail around the action it affects.",
+      "Don't use dating-app parody to hide staking risk, transaction uncertainty, fees, reserves, or unbonding time.",
+      "Don't use Meta Lime outside Meta Pool voting contexts or let it compete with Match Tomato as the product primary.",
+      "Don't apply the signature deck's offset shadow or rounded silhouette to every panel.",
+      "Don't rely on Hairline Ink or low-opacity white for essential text without verifying contrast."
+    ]
+  }
+}
