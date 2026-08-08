@@ -11,9 +11,18 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+// Deliberately not based on offsetWidth/getClientRects: those report zero for
+// everything outside a real layout engine, which would silently collapse the
+// trap to a single element under test.
+function isHidden(element: HTMLElement) {
+  if (element.hasAttribute('hidden') || element.getAttribute('aria-hidden') === 'true') return true;
+  const style = window.getComputedStyle(element);
+  return style.display === 'none' || style.visibility === 'hidden';
+}
+
 function focusableWithin(container: HTMLElement) {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE))
-    .filter((element) => element.offsetWidth > 0 || element.offsetHeight > 0 || element === document.activeElement);
+    .filter((element) => element === document.activeElement || !isHidden(element));
 }
 
 interface DialogOptions {

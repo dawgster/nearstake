@@ -22,7 +22,9 @@ Poolside is a playful NEAR validator discovery and direct-staking prototype. Peo
 - A wallet-aware **Control room** with an activity ledger, NEAR `FINAL` reconciliation, transaction receipts, an action inbox, target-versus-actual drift, and staged rebalance amounts.
 - Diversification impact previews showing validator count, largest exposure, and effective validator count before the wallet opens.
 - Meta Pool vote-expiry monitoring and the contract's exact `refresh_vote_timestamps` flow with its required 0.01 NEAR deposit.
-- Browser-observed multi-epoch validator scorecards. The UI states the number of samples and does not invent historical windows it has not observed.
+- Browser-observed multi-epoch validator scorecards. The UI states the number of samples and does not invent historical windows it has not observed. An epoch is opened empty and records only the validators you actually meet, so the history stays proportional to your own browsing rather than to the size of the validator set; if storage does fill, the oldest epochs are shed rather than the write failing silently.
+- A discovery session — shortlist, deck order, position and current view — that survives a page reload and a redirect wallet round trip for twelve hours.
+- Real URLs for the four views (`/`, `/plan`, `/portfolio`, `/control`), so deep links and the browser Back button work.
 - Validator owner studio with on-chain owner lookup, NEP-413 profile signing, NEAR Kit signature/key verification, and a gallery of up to six photo or video URLs. A configurable profile-service boundary supplies durable one-time nonces and publication.
 - Responsive desktop and mobile layouts.
 
@@ -33,7 +35,7 @@ npm install
 npm run dev
 ```
 
-Validation:
+Validation (also run on every push and pull request by `.github/workflows/ci.yml`):
 
 ```bash
 npm run typecheck
@@ -41,6 +43,12 @@ npm test
 npm run lint
 npm run build
 ```
+
+## Known limits
+
+- `index.html` ships a Content-Security-Policy, but `script-src` is permissive because `@hot-labs/near-connect` runs each wallet executor as inline script inside a sandboxed `srcdoc` iframe that inherits the page policy. It accepts a `cspNonce`, so `script-src` can be tightened once the app is served by something that can emit a per-response nonce.
+- Gas is a flat 50 TGas for staking, Meta Pool votes and stake management, and the 0.25 NEAR reserve does not scale with transaction count. Neither has been benchmarked against mainnet burn.
+- `voteExpiryStatus` normalizes contract timestamps by magnitude (ms, µs or ns) and refuses implausible values rather than mis-scaling them, but the unit `mpdao-vote.near` actually reports has not been confirmed against a live account.
 
 ## Safety model
 
@@ -58,7 +66,9 @@ The validator-owner studio proves that the signing account matches the pool cont
 - server-side signature and pool-owner re-verification;
 - a profile update/revocation policy.
 
-Copy `.env.example` to `.env` and set the service URL for durable profile publication.
+Copy `.env.example` to `.env` and set the service URL for durable profile publication. Leave it empty to stay in browser-local mode — any non-empty value makes the app state that a durable service is connected, so do not point it at a placeholder host.
+
+Profiles read back from the service are re-validated in the browser before they are rendered: required fields, the studio's own text length caps, HTTPS-only media, and a six-item gallery cap. The "owner verified" badge still reflects the service's verification rather than a check the client can repeat — see [`docs/profile-api.md`](docs/profile-api.md) for what the API would need to return to close that gap.
 
 ## Data and product notes
 

@@ -1,0 +1,132 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AllocationBuilder } from '@/components/AllocationBuilder';
+import type { ValidatorProfile } from '@/types';
+
+vi.mock('near-connect-hooks', () => ({
+  Actions: { functionCall: vi.fn(() => ({})) },
+  useNearWallet: () => ({
+    signedAccountId: undefined,
+    signIn: vi.fn(),
+    getBalance: vi.fn().mockResolvedValue(0n),
+    signAndSendTransactions: vi.fn(),
+  }),
+}));
+
+vi.mock('@/lib/validators', () => ({
+  verifyPoolCompatibility: vi.fn().mockResolvedValue({ ownerId: 'owner.near', feePercent: 5 }),
+}));
+
+const validator = (accountId: string, stakeSharePercent = 1): ValidatorProfile => ({
+  accountId, stakeYocto: '1000000000000000000000000000', stakeSharePercent,
+  stakeBand: 'emerging', rank: 20, uptime: 99.5,
+  blocksProduced: 10, blocksExpected: 10, chunksProduced: 10, chunksExpected: 10,
+  title: 'The steady hand', tagline: 'steady', bio: '', funFact: '', idealDelegator: '',
+  accent: 'tomato', imagePosition: 0,
+});
+
+const shortlist = [validator('a.pool.near'), validator('b.pool.near'), validator('c.pool.near', 2)];
+
+function renderBuilder(overrides: Partial<Parameters<typeof AllocationBuilder>[0]> = {}) {
+  const props = {
+    validators: shortlist,
+    maxValidators: 11,
+    onAddValidator: vi.fn(),
+    onRemoveValidator: vi.fn(),
+    onBack: vi.fn(),
+    onStartOver: vi.fn(),
+    ...overrides,
+  };
+  render(<AllocationBuilder {...props} />);
+  return props;
+}
+
+const weightFor = (accountId: string) => screen.getByLabelText(`${accountId} allocation weight`) as HTMLInputElement;
+const shownWeights = () => screen.getAllByRole('status').map((output) => output.textContent);
+
+describe('AllocationBuilder', () => {
+  it('splits the shortlist evenly and totals exactly 100%', () => {
+    renderBuilder();
+    expect(shownWeights()).toEqual(['34%', '33%', '33%']);
+  });
+
+  it('reports a removal to the shortlist owner, not just to its own weights', async () => {
+    // The regression this guards: removing here used to change local weights
+    // only, so leaving and re-entering the builder brought the pool back.
+    const user = userEvent.setup();
+    const { onRemoveValidator } = renderBuilder();
+
+    await user.click(screen.getByRole('button', { name: 'Remove b.pool.near' }));
+
+    expect(onRemoveValidator).toHaveBeenCalledWith('b.pool.near');
+  });
+
+  it('re-splits the remaining validators to 100% after a removal', async () => {
+    const user = userEvent.setup();
+    renderBuilder();
+    await user.click(screen.getByRole('button', { name: 'Remove b.pool.near' }));
+
+    // b is gone from the props' point of view only once the parent re-renders;
+    // the builder still has to leave a valid 100% split behind.
+    const total = shownWeights().reduce((sum, label) => sum + Number.parseInt(label ?? '0', 10), 0);
+    expect(total).toBe(100);
+  });
+
+  it('keeps the total at 100% while a weight is dragged', () => {
+    renderBuilder();
+    fireEvent.change(weightFor('a.pool.near'), { target: { value: '80' } });
+
+    const total = shownWeights().reduce((sum, label) => sum + Number.parseInt(label ?? '0', 10), 0);
+    expect(total).toBe(100);
+    expect(weightFor('a.pool.near').value).toBe('80');
+  });
+
+  it('rebalances from the value the drag started at, not from each intermediate step', () => {
+    renderBuilder();
+    const slider = weightFor('a.pool.near');
+
+    fireEvent.pointerDown(slider, { pointerId: 1 });
+    fireEvent.change(slider, { target: { value: '60' } });
+    fireEvent.change(slider, { target: { value: '40' } });
+    fireEvent.change(slider, { target: { value: '34' } });
+    fireEvent.pointerUp(slider, { pointerId: 1 });
+
+    // Returning to the starting value must return the whole split to where it
+    // began, which only holds if each step rebalances from the drag baseline.
+    expect(shownWeights()).toEqual(['34%', '33%', '33%']);
+  });
+
+  it('restores an even split on demand', () => {
+    renderBuilder();
+    fireEvent.change(weightFor('a.pool.near'), { target: { value: '90' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Even split' }));
+    expect(shownWeights()).toEqual(['34%', '33%', '33%']);
+  });
+
+  it('will not offer a remove control for the last remaining validator', () => {
+    renderBuilder({ validators: [validator('only.pool.near')] });
+    expect(screen.queryByRole('button', { name: 'Remove only.pool.near' })).not.toBeInTheDocument();
+  });
+
+  it('asks for a wallet before it offers to stake', () => {
+    renderBuilder();
+    expect(screen.getByRole('button', { name: /Connect wallet to stake/i })).toBeEnabled();
+  });
+
+  it('shows the creator pool as optional and never preselected', () => {
+    renderBuilder({ creatorValidator: validator('zolanear.pool.near') });
+    const suggestion = screen.getByText(/never preselected/i);
+    expect(suggestion).toBeInTheDocument();
+    expect(screen.queryByLabelText('zolanear.pool.near allocation weight')).not.toBeInTheDocument();
+  });
+
+  it('compares the proposed mix against current network stake weighting', () => {
+    renderBuilder();
+    const comparison = screen.getByLabelText(/Concentration comparison/i);
+    // One row for the proposed mix, one for the current stake weighting.
+    expect(within(comparison).getByText(/Your proposed mix/i)).toBeInTheDocument();
+    expect(within(comparison).getByText(/Current stake weighting/i)).toBeInTheDocument();
+    expect(within(comparison).getAllByText(/\d+\.\d effective validators/i)).toHaveLength(2);
+  });
+});

@@ -8,5 +8,9 @@ The service owns replay protection and publication policy:
 - `POST /v1/validator-profiles` accepts `{ profile, message, nonceBase64, nonceId, recipient }`. The profile includes the NEP-413 `signature` and `publicKey`. The server consumes the nonce atomically, reads `get_owner_id` from the pool, verifies the signer and exact message, validates media URLs, and saves a moderation state before returning the public profile.
 - `GET /v1/validator-profiles` returns `{ profiles: SavedValidatorProfile[] }` containing only approved profiles.
 
+The frontend does not trust this response. Every profile is re-validated on load: required fields, the same text length caps the studio enforces before signing, HTTPS-only media, and a six-item gallery cap. Anything that fails is dropped rather than rendered.
+
+The frontend still cannot verify the NEP-413 signature it displays as "Owner verified", because the GET response carries `signature` and `publicKey` but not the exact signed `message` or the nonce it was bound to. Returning `message` and `nonceBase64` alongside each profile would let the client re-run `verifyNep413Signature` and make the badge independently checkable rather than service-attested. Until then, the badge means "this service says it verified the owner".
+
 Required server controls: rate limits, payload-size limits, HTTPS-only media allowlisting or durable uploads, malware/content scanning, moderation/audit records, key rotation for the configured recipient, and database uniqueness on `nonceId` consumption. Do not trust the frontend's local verification as the publication authority.
 
