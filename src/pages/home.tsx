@@ -4,10 +4,10 @@ import { Activity, ArrowRight, BadgeCheck, Heart, Landmark, LoaderCircle, Rotate
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
-import { CREATOR_SHORTLIST_LIMIT } from '@/config';
+import { SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
 import { pathForView, viewFromPath } from '@/lib/navigation';
 import { clearSession, readSession, restoreDeckOrder, writeSession, type DiscoverySession } from '@/lib/session';
-import { addToShortlist, shortlistLimit } from '@/lib/shortlist';
+import { addToShortlist, shortlistAtCapacity } from '@/lib/shortlist';
 import { fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
 import { dropLegacyLocalHistory } from '@/lib/validatorHistory';
 import type { DiscoveryView, SavedValidatorProfile, ValidatorFeed, ValidatorProfile } from '@/types';
@@ -86,10 +86,12 @@ const Home = () => {
   useEffect(() => { dropLegacyLocalHistory(); }, []);
 
   const validators = useMemo(() => feed?.validators ?? [], [feed]);
-  const activeShortlistLimit = shortlistLimit(likedIds);
-  const shortlistComplete = likedIds.length >= activeShortlistLimit;
-  const currentValidator = shortlistComplete ? undefined : validators[currentIndex];
-  const nextValidator = shortlistComplete ? undefined : validators[currentIndex + 1];
+  const targetReached = likedIds.length >= SHORTLIST_TARGET;
+  const atCapacity = shortlistAtCapacity(likedIds);
+  // The deck runs to the end of the eligible set. Reaching the ten-match target
+  // is a prompt to go build, not a reason to stop dealing cards.
+  const currentValidator = validators[currentIndex];
+  const nextValidator = validators[currentIndex + 1];
 
   const validatorsById = useMemo(() => {
     const map = new Map(validators.map((validator) => [validator.accountId, validator]));
@@ -162,9 +164,13 @@ const Home = () => {
     if (direction === 'right') {
       setLikedIds((ids) => {
         const next = addToShortlist(ids, currentValidator.accountId);
-        setAnnouncement(next.length > ids.length
-          ? `Shortlisted ${currentValidator.accountId}. ${next.length} of ${shortlistLimit(next)} matches.`
-          : `Shortlist is full at ${ids.length}. ${currentValidator.accountId} was not added.`);
+        if (next.length === ids.length) {
+          setAnnouncement(`Shortlist is at its ${SHORTLIST_MAX}-validator ceiling. ${currentValidator.accountId} was not added.`);
+        } else {
+          setAnnouncement(next.length >= SHORTLIST_TARGET
+            ? `Shortlisted ${currentValidator.accountId}. ${next.length} matches, past the target of ${SHORTLIST_TARGET}.`
+            : `Shortlisted ${currentValidator.accountId}. ${next.length} of ${SHORTLIST_TARGET} matches.`);
+        }
         return next;
       });
     } else {
@@ -242,7 +248,7 @@ const Home = () => {
             <AllocationBuilder
               validators={matchedValidators}
               creatorValidator={feed?.creatorValidator}
-              maxValidators={CREATOR_SHORTLIST_LIMIT}
+              maxValidators={SHORTLIST_MAX}
               onAddValidator={addValidatorToShortlist}
               onRemoveValidator={removeFromShortlist}
               onBack={() => setView('discover')}
@@ -261,7 +267,7 @@ const Home = () => {
         {topBar}
         <Suspense fallback={<RouteLoading label="Reading your staking portfolio" />}>
           <ErrorBoundary label="Your staking portfolio" onReset={() => setView('discover')}>
-            <StakePortfolio shortlist={matchedValidators} shortlistTarget={activeShortlistLimit} onBack={() => setView('discover')} onBuildMix={() => setView(matchedValidators.length ? 'plan' : 'discover')} />
+            <StakePortfolio shortlist={matchedValidators} shortlistTarget={SHORTLIST_TARGET} onBack={() => setView('discover')} onBuildMix={() => setView(matchedValidators.length ? 'plan' : 'discover')} />
           </ErrorBoundary>
         </Suspense>
         {studio}
@@ -294,7 +300,7 @@ const Home = () => {
           <div className="intro-copy">
             <div className="live-label"><span className={feed?.live ? 'live' : ''} /> {!feed ? 'Connecting to mainnet' : feed.live ? 'Mainnet · live epoch' : 'Demo snapshot'}</div>
             <h1>Don’t just stake.<br /><em>Date around.</em></h1>
-            <p>Meet active NEAR validators and aim for ten right-swipes—or turn it up to eleven with the creator pool. Eight of every ten cards are long-tail pools: the network doesn’t need more stake where it already sits.</p>
+            <p>Meet active NEAR validators. Ten right-swipes is the suggested mix—go past it if you like. Eight of every ten cards are long-tail pools: the network doesn’t need more stake where it already sits.</p>
           </div>
 
           <div className="capture-card">
@@ -306,7 +312,7 @@ const Home = () => {
             <p className="kicker">How NearStake works</p>
             <ol>
               <li><span>01</span><p><strong>Meet the pool</strong>Real epoch stats, actual fee, a little personality.</p></li>
-              <li><span>02</span><p><strong>Find up to ten</strong>Keep swiping, or build early after your first match.</p></li>
+              <li><span>02</span><p><strong>Aim for ten</strong>A suggestion, not a cap. Build after your first match or your fortieth.</p></li>
               <li><span>03</span><p><strong>Spread the love</strong>Tune percentages and sign direct stakes in your wallet.</p></li>
             </ol>
           </div>
@@ -316,8 +322,12 @@ const Home = () => {
 
         <section className="deck-column">
           <div className="deck-heading">
-            <div><Shuffle size={16} /><span>{validators.length ? `${likedIds.length} of ${activeShortlistLimit} matches · ${currentIndex} seen` : 'Randomizing stake bands'}</span></div>
-            <div className="progress-track"><span style={{ transform: `scaleX(${Math.min(1, likedIds.length / activeShortlistLimit)})` }} /></div>
+            <div><Shuffle size={16} /><span>{validators.length
+              ? targetReached
+                ? `${likedIds.length} matches · ${currentIndex} seen`
+                : `${likedIds.length} of ${SHORTLIST_TARGET} matches · ${currentIndex} seen`
+              : 'Randomizing stake bands'}</span></div>
+            <div className="progress-track"><span style={{ transform: `scaleX(${Math.min(1, likedIds.length / SHORTLIST_TARGET)})` }} /></div>
             {feed && <small>epoch {feed.epochStartHeight.toLocaleString()}</small>}
           </div>
 
@@ -337,26 +347,34 @@ const Home = () => {
             )}
           </AnimatePresence>
 
+          {currentValidator && targetReached && (
+            <p className="target-note" role="status">
+              {atCapacity
+                ? `That is the ${SHORTLIST_MAX}-validator ceiling — weights are whole percentages, so the mix cannot go further.`
+                : <>You’ve passed ten. Keep going as long as you like, or <button type="button" onClick={() => setView('plan')}>build the mix</button>.</>}
+            </p>
+          )}
+
           {currentValidator && likedIds.length > 0 && (
             <button className="mobile-plan-shortcut" type="button" onClick={() => setView('plan')}>
-              Build early with {likedIds.length} <ArrowRight size={16} />
+              Build {targetReached ? '' : 'early '}with {likedIds.length} <ArrowRight size={16} />
             </button>
           )}
 
           {feed && !currentValidator && (
             <div className="end-card">
               <span className="end-spark"><Sparkles size={28} /></span>
-              <p className="kicker">{shortlistComplete ? `Shortlist complete · ${likedIds.length}/${activeShortlistLimit}` : 'Full validator set explored'}</p>
-              <h2>{shortlistComplete ? likedIds.length === CREATOR_SHORTLIST_LIMIT ? 'Eleven matches. One louder mix.' : 'Ten matches. One diversified plan.' : `${likedIds.length} of ${activeShortlistLimit} made the cut.`}</h2>
-              <p>{shortlistComplete ? 'Now choose how much of your stake each validator gets.' : 'You reached the end of the current compatible pool set. Take another shuffled lap to revisit the passes.'}</p>
-              {shortlistComplete ? (
-                <button className="primary-action" type="button" onClick={() => setView('plan')}>Build my {likedIds.length}-validator mix <ArrowRight size={17} /></button>
-              ) : (
-                <div className="end-card-actions">
-                  {likedIds.length > 0 && <button className="primary-action" type="button" onClick={() => setView('plan')}>Build with {likedIds.length} <ArrowRight size={17} /></button>}
-                  <button className="secondary-action" type="button" onClick={restart}><RotateCcw size={17} /> Take another lap</button>
-                </div>
-              )}
+              <p className="kicker">Full validator set explored</p>
+              <h2>{likedIds.length === 0
+                ? 'No matches yet.'
+                : `${likedIds.length} made the cut.`}</h2>
+              <p>{likedIds.length === 0
+                ? 'You passed on every compatible pool. Take another shuffled lap and give the small ones a second look.'
+                : 'You reached the end of the current compatible pool set. Take another shuffled lap to revisit the passes, or start allocating.'}</p>
+              <div className="end-card-actions">
+                {likedIds.length > 0 && <button className="primary-action" type="button" onClick={() => setView('plan')}>Build my {likedIds.length}-validator mix <ArrowRight size={17} /></button>}
+                <button className="secondary-action" type="button" onClick={restart}><RotateCcw size={17} /> Take another lap</button>
+              </div>
             </div>
           )}
         </section>
@@ -364,7 +382,7 @@ const Home = () => {
         <aside className="shortlist-column">
           <div className="shortlist-heading">
             <div><Heart size={18} fill="currentColor" /><span>Your shortlist</span></div>
-            <strong>{likedIds.length.toString().padStart(2, '0')}<small> / {activeShortlistLimit}</small></strong>
+            <strong>{likedIds.length.toString().padStart(2, "0")}<small> / {SHORTLIST_TARGET} target</small></strong>
           </div>
 
           {matchedValidators.length === 0 ? (
@@ -395,7 +413,7 @@ const Home = () => {
 
           {likedIds.length > 0 && (
             <button className="plan-shortcut" type="button" onClick={() => setView('plan')}>
-              {shortlistComplete ? `Tune ${likedIds.length}-validator mix` : `Build early · ${likedIds.length}/${activeShortlistLimit}`} <ArrowRight size={16} />
+              {targetReached ? `Tune ${likedIds.length}-validator mix` : `Build early · ${likedIds.length}/${SHORTLIST_TARGET}`} <ArrowRight size={16} />
             </button>
           )}
           <p className="keyboard-hint"><kbd>←</kbd><kbd>→</kbd> works too</p>

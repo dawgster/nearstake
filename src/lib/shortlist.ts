@@ -1,11 +1,16 @@
-import { BASE_SHORTLIST_LIMIT, CREATOR_POOL_ID, CREATOR_SHORTLIST_LIMIT } from '@/config';
+import { SHORTLIST_MAX } from '@/config';
 
-export function shortlistLimit(accountIds: string[]) {
-  return accountIds.includes(CREATOR_POOL_ID) ? CREATOR_SHORTLIST_LIMIT : BASE_SHORTLIST_LIMIT;
+/** True once no further validator can be added without breaking the weighting. */
+export function shortlistAtCapacity(accountIds: string[]) {
+  return accountIds.length >= SHORTLIST_MAX;
 }
 
+/**
+ * Adds a validator unless it is already there, or the list has reached the
+ * ceiling where whole-percentage weights stop working. The ten-match target is
+ * deliberately not enforced here — it is a goal the UI shows, not a limit.
+ */
 export function addToShortlist(accountIds: string[], accountId: string) {
   if (!accountId || accountIds.includes(accountId)) return accountIds;
-  const nextLimit = accountId === CREATOR_POOL_ID ? CREATOR_SHORTLIST_LIMIT : shortlistLimit(accountIds);
-  return accountIds.length < nextLimit ? [...accountIds, accountId] : accountIds;
+  return shortlistAtCapacity(accountIds) ? accountIds : [...accountIds, accountId];
 }

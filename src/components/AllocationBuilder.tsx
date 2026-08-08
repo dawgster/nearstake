@@ -465,9 +465,9 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
               </div>
               <button type="button" onClick={() => void addCreatorPool()} disabled={creatorSuggestionStatus === 'checking' || Object.keys(weights).length >= maxValidators}>
                 <span>{creatorSuggestionStatus === 'checking' ? <LoaderCircle className="spin" size={16} /> : <Plus size={17} />}</span>
-                {Object.keys(weights).length >= maxValidators ? 'Shortlist full' : creatorSuggestionStatus === 'checking' ? 'Checking pool…' : 'Turn it up to 11'}
+                {Object.keys(weights).length >= maxValidators ? 'Mix is at capacity' : creatorSuggestionStatus === 'checking' ? 'Checking pool…' : 'Turn it up to 11'}
               </button>
-              {Object.keys(weights).length >= maxValidators && <p className="creator-suggestion-note">Remove a validator first to keep the mix at {maxValidators}.</p>}
+              {Object.keys(weights).length >= maxValidators && <p className="creator-suggestion-note">The mix holds {maxValidators} validators, the most that whole-percentage weights allow. Remove one to add this pool.</p>}
               {creatorSuggestionStatus === 'error' && <p className="creator-suggestion-error" role="alert">Pool compatibility could not be verified. Nothing was added.</p>}
             </div>
           )}

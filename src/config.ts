@@ -11,8 +11,22 @@ export const CREATOR_POOL_ID = 'zolanear.pool.near';
  */
 export const DECK_ALGORITHM_VERSION = 2;
 
-export const BASE_SHORTLIST_LIMIT = 10;
-export const CREATOR_SHORTLIST_LIMIT = 11;
+/**
+ * A suggestion, not a cap. Ten is enough validators for the diversification to
+ * mean something and few enough to stay reviewable in one wallet prompt, so the
+ * UI aims there — but passing it is allowed and the deck keeps dealing.
+ */
+export const SHORTLIST_TARGET = 10;
+
+/**
+ * The hard ceiling, and it is arithmetic rather than taste. Allocation weights
+ * are whole percentages that must total 100, so beyond 100 validators some
+ * would be assigned 0% and silently dropped from the plan by `buildAllocations`.
+ *
+ * Long before that it is impractical: every validator is one more transaction
+ * to sign, and the flat 0.25 NEAR gas reserve covers roughly fifty of them.
+ */
+export const SHORTLIST_MAX = 100;
 // NEP-413 recipient: names the relying party inside the signed payload, so a
 // signature produced for NearStake cannot be replayed at another app. The
 // domain is used rather than a `.near` account because it is the identity the

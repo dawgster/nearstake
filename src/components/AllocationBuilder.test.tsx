@@ -104,6 +104,18 @@ describe('AllocationBuilder', () => {
     expect(shownWeights()).toEqual(['34%', '33%', '33%']);
   });
 
+  it('still totals exactly 100% for a shortlist well past the ten-match target', () => {
+    // Ten is a suggestion now, so the builder has to cope with far more.
+    const many = Array.from({ length: 37 }, (_, index) => validator(`pool-${index}.near`));
+    renderBuilder({ validators: many });
+
+    const weights = shownWeights().map((label) => Number.parseInt(label ?? '0', 10));
+    expect(weights).toHaveLength(37);
+    expect(weights.reduce((sum, weight) => sum + weight, 0)).toBe(100);
+    // Nobody may be rounded down to nothing, or they vanish from the plan.
+    expect(Math.min(...weights)).toBeGreaterThan(0);
+  });
+
   it('will not offer a remove control for the last remaining validator', () => {
     renderBuilder({ validators: [validator('only.pool.near')] });
     expect(screen.queryByRole('button', { name: 'Remove only.pool.near' })).not.toBeInTheDocument();

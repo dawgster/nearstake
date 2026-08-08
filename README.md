@@ -13,7 +13,7 @@ NearStake is a playful NEAR validator discovery and direct-staking prototype. Pe
 - NEAR Connect wallet attachment with `near-connect-hooks` and `@hot-labs/near-connect`.
 - Pointer, touch, button, and keyboard swiping.
 - An uncapped shuffled feed of every healthy active pool-shaped validator below the capture coalition. Validators arrive in repeating 1 established / 1 mid-sized / 8 emerging waves while those bands have enough candidates, so the long tail dominates discovery rather than merely appearing in it.
-- A ten-match discovery goal with an early exit: the tenth right-swipe completes discovery automatically, but any non-empty shortlist—including one pool—can open the allocation builder immediately.
+- A ten-match discovery target that is a suggestion rather than a cap. The deck keeps dealing past ten and the shortlist keeps accepting; any non-empty shortlist—including one pool—can open the allocation builder immediately. The only hard stop is 100 validators, where whole-percentage allocation weights would begin assigning 0% and silently dropping pools from the plan.
 - Current stake, active-stake share, and a live concentration challenge showing the smallest validator coalition that controls 33% of active stake.
 - A concentration guard that excludes that entire top 33% capture coalition from the swipe feed before randomization.
 - Tinder-style full profiles with a swipeable photo/video story, richer validator production stats, and pass/shortlist decisions.

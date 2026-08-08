@@ -1,30 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { CREATOR_POOL_ID } from '@/config';
-import { addToShortlist, shortlistLimit } from '@/lib/shortlist';
+import { CREATOR_POOL_ID, SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
+import { addToShortlist, shortlistAtCapacity } from '@/lib/shortlist';
 
-describe('shortlist limits', () => {
-  const tenPools = Array.from({ length: 10 }, (_, index) => `pool-${index}.near`);
+const pools = (count: number) => Array.from({ length: count }, (_, index) => `pool-${index}.near`);
 
-  it('keeps the ordinary shortlist capped at ten', () => {
-    expect(shortlistLimit(tenPools)).toBe(10);
-    expect(addToShortlist(tenPools, 'one-too-many.near')).toBe(tenPools);
+describe('shortlist', () => {
+  it('treats the ten-match target as a suggestion, not a limit', () => {
+    const atTarget = pools(SHORTLIST_TARGET);
+    const past = addToShortlist(atTarget, 'eleventh.near');
+    expect(past).toHaveLength(SHORTLIST_TARGET + 1);
+    expect(past.at(-1)).toBe('eleventh.near');
   });
 
-  it('allows the creator pool to turn a full shortlist up to eleven', () => {
-    const eleven = addToShortlist(tenPools, CREATOR_POOL_ID);
-    expect(eleven).toHaveLength(11);
-    expect(eleven.at(-1)).toBe(CREATOR_POOL_ID);
-    expect(shortlistLimit(eleven)).toBe(11);
+  it('keeps accepting validators well beyond the target', () => {
+    const grown = pools(40).reduce(addToShortlist, [] as string[]);
+    expect(grown).toHaveLength(40);
+    expect(shortlistAtCapacity(grown)).toBe(false);
   });
 
-  it('reserves slot eleven for a shortlist that includes the creator pool', () => {
-    const ninePlusCreator = [...tenPools.slice(0, 9), CREATOR_POOL_ID];
-    expect(addToShortlist(ninePlusCreator, 'eleventh.near')).toHaveLength(11);
-    expect(addToShortlist([...ninePlusCreator, 'eleventh.near'], 'twelfth.near')).toHaveLength(11);
+  it('needs no special case for the creator pool now that ten is not a cap', () => {
+    const withCreator = addToShortlist(pools(SHORTLIST_TARGET), CREATOR_POOL_ID);
+    expect(withCreator).toContain(CREATOR_POOL_ID);
+    expect(addToShortlist(withCreator, 'another.near')).toHaveLength(SHORTLIST_TARGET + 2);
   });
 
-  it('does not add the same creator pool twice', () => {
+  it('stops at the ceiling where whole-percentage weights break down', () => {
+    const full = pools(SHORTLIST_MAX);
+    expect(shortlistAtCapacity(full)).toBe(true);
+    expect(addToShortlist(full, 'one-too-many.near')).toBe(full);
+  });
+
+  it('never adds the same validator twice', () => {
     const shortlist = [CREATOR_POOL_ID];
     expect(addToShortlist(shortlist, CREATOR_POOL_ID)).toBe(shortlist);
+    expect(addToShortlist(shortlist, '')).toBe(shortlist);
   });
 });

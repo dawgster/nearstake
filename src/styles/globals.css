@@ -477,6 +477,9 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .operation-dismiss { display: inline-flex; align-items: center; justify-content: center; padding: 3px; border: 0; background: none; cursor: pointer; opacity: .5; }
 .operation-dismiss:hover { opacity: 1; }
 .vote-health-warning { color: var(--error-ink); }
+
+.target-note { margin-top: 12px; font-size: 12px; line-height: 1.55; text-align: center; color: var(--ink); opacity: .82; }
+.target-note button { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .success-page { display: grid; place-items: center; min-height: calc(100vh - 76px); }
 .success-card { max-width: 690px; border: 1px solid var(--ink); background: #fffaf0; box-shadow: 10px 12px 0 var(--ink); text-align: center; padding: 55px; }
 .success-icon { width: 70px; height: 70px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 22px; background: var(--moss); color: #fff; }

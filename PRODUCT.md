@@ -49,7 +49,8 @@ NearStake should not resemble casino-like crypto hype or a needlessly dense inst
 3. **Keep self-custody visible.** Make wallet approval, direct contract calls, reserves, and the fact that NearStake never holds funds easy to understand.
 4. **Be playful about discovery and precise about money.** Humor can carry the experience, but balances, transaction finality, waiting periods, and unknown outcomes need literal language.
 5. **Explain complexity at the moment it matters.** Reveal staking mechanics and safety constraints alongside the action they affect instead of front-loading protocol detail.
-6. **Disclose house interests.** Any suggestion involving the NearStake creator’s validator must be visibly labeled, optional, and absent from allocations until the user explicitly adds it. Ten remains the normal shortlist limit; only a list containing the creator pool may extend to eleven.
+6. **Disclose house interests.** Any suggestion involving the NearStake creator’s validator must be visibly labeled, optional, and absent from allocations until the user explicitly adds it.
+7. **Suggest a size, do not impose one.** Ten matches is the target the UI aims at, not a cap: the deck keeps dealing past it and the shortlist keeps accepting. The only hard stop is arithmetic — allocation weights are whole percentages totalling 100, so a mix cannot exceed 100 validators without silently dropping some. When a limit is real, say why it exists rather than presenting it as a rule.
 
 ## Accessibility & Inclusion
 
