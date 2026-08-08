@@ -1,6 +1,6 @@
 import { generateNonce } from 'near-kit';
 import { PROFILE_API_BASE_URL, PROFILE_RECIPIENT } from '@/config';
-import type { SavedValidatorProfile } from '@/types';
+import type { MediaKind, ProfileMedia, SavedValidatorProfile } from '@/types';
 
 const PROFILE_STORAGE_KEY = 'poolside:validator-profiles:v1';
 
@@ -32,10 +32,70 @@ function base64ToBytes(value: string) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
+// Mirrors the limits the owner studio enforces before signing. Anything read
+// back — from a profile service or from this browser's own storage — is
+// untrusted input that ends up in `<video src>` and `background-image`, so it
+// gets the same checks on the way in as it got on the way out.
+const FIELD_LIMITS = { title: 54, tagline: 96, bio: 280, funFact: 120 } as const;
+const MAX_MEDIA_ITEMS = 6;
+const MAX_URL_LENGTH = 2048;
+
+function cleanText(value: unknown, limit: number) {
+  return typeof value === 'string' ? value.slice(0, limit) : '';
+}
+
+function isDisplayableMediaUrl(url: unknown): url is string {
+  return typeof url === 'string' && url.length <= MAX_URL_LENGTH && /^https:\/\//i.test(url);
+}
+
+function cleanMedia(value: unknown): ProfileMedia[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is ProfileMedia => Boolean(item) && typeof item === 'object' && isDisplayableMediaUrl((item as ProfileMedia).url))
+    .slice(0, MAX_MEDIA_ITEMS)
+    .map((item) => ({ url: item.url, kind: item.kind === 'video' ? 'video' : 'image' }));
+}
+
+/** Returns undefined for anything that isn't a usable profile. */
+export function sanitizeProfile(value: unknown): SavedValidatorProfile | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.poolId !== 'string' || !raw.poolId || typeof raw.ownerId !== 'string' || !raw.ownerId) return undefined;
+
+  const media = cleanMedia(raw.media);
+  const mediaUrl = isDisplayableMediaUrl(raw.mediaUrl) ? raw.mediaUrl : media[0]?.url || '';
+  const mediaKind: MediaKind = raw.mediaKind === 'video' ? 'video' : 'image';
+  return {
+    poolId: raw.poolId,
+    ownerId: raw.ownerId,
+    title: cleanText(raw.title, FIELD_LIMITS.title),
+    tagline: cleanText(raw.tagline, FIELD_LIMITS.tagline),
+    bio: cleanText(raw.bio, FIELD_LIMITS.bio),
+    funFact: cleanText(raw.funFact, FIELD_LIMITS.funFact),
+    mediaUrl,
+    mediaKind: mediaUrl === media[0]?.url && media[0] ? media[0].kind : mediaKind,
+    media: media.length ? media : undefined,
+    signature: typeof raw.signature === 'string' ? raw.signature : '',
+    publicKey: typeof raw.publicKey === 'string' ? raw.publicKey : '',
+    verifiedAt: typeof raw.verifiedAt === 'string' ? raw.verifiedAt : '',
+    publication: raw.publication === 'remote' ? 'remote' : 'local',
+  };
+}
+
+function byPoolId(profiles: unknown[]): Record<string, SavedValidatorProfile> {
+  return Object.fromEntries(profiles
+    .flatMap((profile) => {
+      const clean = sanitizeProfile(profile);
+      return clean ? [[clean.poolId, clean] as const] : [];
+    }));
+}
+
 export function loadLocalProfiles(): Record<string, SavedValidatorProfile> {
   if (typeof localStorage === 'undefined') return {};
   try {
-    return JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || '{}') as Record<string, SavedValidatorProfile>;
+    const parsed = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || '{}') as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return byPoolId(Object.values(parsed as Record<string, unknown>));
   } catch {
     return {};
   }
@@ -44,7 +104,11 @@ export function loadLocalProfiles(): Record<string, SavedValidatorProfile> {
 function saveLocalProfile(profile: SavedValidatorProfile) {
   const profiles = loadLocalProfiles();
   profiles[profile.poolId] = profile;
-  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profiles));
+  try {
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profiles));
+  } catch {
+    throw new Error('This browser could not store the profile. Free up site storage and sign again.');
+  }
 }
 
 export async function loadPublishedProfiles(): Promise<Record<string, SavedValidatorProfile>> {
@@ -54,9 +118,9 @@ export async function loadPublishedProfiles(): Promise<Record<string, SavedValid
   try {
     const response = await fetch(`${PROFILE_API_BASE_URL}/v1/validator-profiles`, { headers: { Accept: 'application/json' }, signal: controller.signal });
     if (!response.ok) throw new Error(`Profile service returned HTTP ${response.status}.`);
-    const payload = await response.json() as { profiles?: SavedValidatorProfile[] };
+    const payload = await response.json() as { profiles?: unknown };
     if (!Array.isArray(payload.profiles)) throw new Error('Profile service returned an invalid profile list.');
-    return Object.fromEntries(payload.profiles.map((profile) => [profile.poolId, profile]));
+    return byPoolId(payload.profiles);
   } finally {
     window.clearTimeout(timeoutId);
   }

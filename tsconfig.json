@@ -8,7 +8,7 @@
     },
     "jsx": "preserve",
     "strict": true,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "skipLibCheck": true,
     "target": "ES2022",
     "lib": [

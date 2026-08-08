@@ -25,6 +25,14 @@ export function formatYoctoNear(value: bigint, maxDecimals = 4): string {
   return `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
+/** Short display form for large stake figures: 30.54M, 5.00K, 812. */
+export function compactStake(yocto: string): string {
+  const whole = BigInt(yocto) / (10n ** 24n);
+  if (whole >= 1_000_000n) return `${(Number(whole / 10_000n) / 100).toLocaleString()}M`;
+  if (whole >= 1_000n) return `${(Number(whole / 10n) / 100).toLocaleString()}K`;
+  return formatYoctoNear(BigInt(yocto), 0);
+}
+
 export function evenWeights(ids: string[]): Record<string, number> {
   if (ids.length === 0) return {};
   const base = Math.floor(100 / ids.length);

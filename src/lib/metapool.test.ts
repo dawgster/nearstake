@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMetaPoolVotePlan, formatVotingPower, parseVotingPower, voteExpiryStatus } from './metapool';
+import { buildMetaPoolVotePlan, formatVotingPower, normalizeContractTimestampMs, parseVotingPower, voteExpiryStatus } from './metapool';
 
 describe('Meta Pool voting-power allocation', () => {
   it('parses and formats 24-decimal voting power exactly', () => {
@@ -43,8 +43,30 @@ describe('Meta Pool voting-power allocation', () => {
 
   it('marks Meta Pool votes due before their 60-day expiry', () => {
     const day = 24 * 60 * 60 * 1000;
-    expect(voteExpiryStatus(0, 52 * day)).toMatchObject({ daysRemaining: 8, state: 'healthy' });
-    expect(voteExpiryStatus(0, 55 * day)).toMatchObject({ daysRemaining: 5, state: 'due-soon' });
-    expect(voteExpiryStatus(0, 61 * day).state).toBe('expired');
+    const votedAt = Date.UTC(2026, 0, 1);
+    expect(voteExpiryStatus(votedAt, votedAt + (52 * day))).toMatchObject({ daysRemaining: 8, state: 'healthy' });
+    expect(voteExpiryStatus(votedAt, votedAt + (55 * day))).toMatchObject({ daysRemaining: 5, state: 'due-soon' });
+    expect(voteExpiryStatus(votedAt, votedAt + (61 * day)).state).toBe('expired');
+  });
+
+  it('reads contract timestamps in whichever unit the contract reports', () => {
+    const votedAtMs = Date.UTC(2026, 0, 1);
+    expect(normalizeContractTimestampMs(votedAtMs)).toBe(votedAtMs);
+    expect(normalizeContractTimestampMs(votedAtMs * 1e3)).toBe(votedAtMs);
+    expect(normalizeContractTimestampMs(votedAtMs * 1e6)).toBe(votedAtMs);
+  });
+
+  it('refuses an implausible timestamp instead of silently mis-scaling it', () => {
+    expect(() => normalizeContractTimestampMs(0)).toThrow();
+    expect(() => normalizeContractTimestampMs(-1)).toThrow();
+    expect(() => normalizeContractTimestampMs(Number.NaN)).toThrow();
+    // Seconds, a unit we deliberately do not guess at.
+    expect(() => normalizeContractTimestampMs(1_767_225_600)).toThrow();
+  });
+
+  it('expires a nanosecond timestamp on the same schedule as a millisecond one', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const votedAt = Date.UTC(2026, 0, 1);
+    expect(voteExpiryStatus(votedAt * 1e6, votedAt + (61 * day)).state).toBe('expired');
   });
 });

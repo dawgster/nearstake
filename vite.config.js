@@ -4,11 +4,36 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [nodePolyfills(), react()],
+  plugins: [
+    // Scoped deliberately: near-kit and the wallet layer only need Buffer and a
+    // `global` shim. Polyfilling everything pulled ~200 KB of unused Node shims
+    // into the entry chunk.
+    nodePolyfills({
+      include: ['buffer'],
+      globals: { Buffer: true, global: true, process: false },
+    }),
+    react(),
+  ],
   resolve: {
     alias: {
       '@': '/src',
       buffer: 'buffer',
     },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom'],
+          motion: ['motion'],
+          near: ['near-kit', 'near-connect-hooks', '@hot-labs/near-connect'],
+        },
+      },
+    },
+  },
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+    restoreMocks: true,
   },
 })

@@ -56,6 +56,15 @@ function isPool(accountId: string) {
   return accountId.includes('.pool');
 }
 
+// A consistent comparator: equal stakes must compare equal, or tie ordering is
+// left to the engine's sort implementation.
+function byStakeDescending(a: { stake: string }, b: { stake: string }) {
+  const left = BigInt(a.stake);
+  const right = BigInt(b.stake);
+  if (left > right) return -1;
+  return left < right ? 1 : 0;
+}
+
 function performancePercent(validator: RpcValidator) {
   const produced = validator.num_produced_blocks + validator.num_produced_chunks;
   const expected = validator.num_expected_blocks + validator.num_expected_chunks;
@@ -65,11 +74,18 @@ function performancePercent(validator: RpcValidator) {
   return endorsementsExpected > 0 ? Math.min(100, (endorsementsProduced / endorsementsExpected) * 100) : 0;
 }
 
-function stakeBandForRank(rank: number, validatorCount: number): StakeBand {
-  const percentile = validatorCount > 0 ? rank / validatorCount : 1;
-  if (percentile <= .2) return 'established';
-  if (percentile <= .5) return 'mid-sized';
-  return 'emerging';
+// The single definition of where the band cuts fall. Both the deck and the
+// creator pool resolve their band through this, against the same healthy-pool
+// population, so the two can no longer disagree.
+function bandCuts(healthyPoolCount: number) {
+  const establishedEnd = Math.max(1, Math.ceil(healthyPoolCount * 0.2));
+  return { establishedEnd, midSizedEnd: Math.max(establishedEnd + 1, Math.ceil(healthyPoolCount * 0.5)) };
+}
+
+function bandForPosition(position: number, healthyPoolCount: number): StakeBand {
+  const { establishedEnd, midSizedEnd } = bandCuts(healthyPoolCount);
+  if (position < establishedEnd) return 'established';
+  return position < midSizedEnd ? 'mid-sized' : 'emerging';
 }
 
 function shuffled<T>(items: T[]) {
@@ -81,23 +97,19 @@ function shuffled<T>(items: T[]) {
   return copy;
 }
 
-function randomizedCandidatesAcrossStakeBands(validators: RpcValidator[]): PoolCandidate[] {
-  const healthyPools = validators
+function healthyPoolsByStake(validators: RpcValidator[]) {
+  return validators
     .filter((validator) => isPool(validator.account_id) && validator.num_expected_blocks > 0 && performancePercent(validator) >= 98)
-    .sort((a, b) => (BigInt(a.stake) > BigInt(b.stake) ? -1 : 1));
+    .sort(byStakeDescending);
+}
 
-  const establishedEnd = Math.max(1, Math.ceil(healthyPools.length * 0.2));
-  const midSizedEnd = Math.max(establishedEnd + 1, Math.ceil(healthyPools.length * 0.5));
-  const bands: Record<StakeBand, RpcValidator[]> = {
-    established: healthyPools.slice(0, establishedEnd),
-    'mid-sized': healthyPools.slice(establishedEnd, midSizedEnd),
-    emerging: healthyPools.slice(midSizedEnd),
-  };
-
-  return (Object.entries(bands) as [StakeBand, RpcValidator[]][]).flatMap(([band, pools]) => (
-    shuffled(pools)
-      .map((validator) => ({ validator, band }))
-  ));
+// Classification only. Randomization happens once, in
+// orderCandidatesAcrossStakeBands, which re-partitions by band anyway.
+function candidatesAcrossStakeBands(healthyPools: RpcValidator[]): PoolCandidate[] {
+  return healthyPools.map((validator, position) => ({
+    validator,
+    band: bandForPosition(position, healthyPools.length),
+  }));
 }
 
 export function orderCandidatesAcrossStakeBands<T extends { band: StakeBand }>(candidates: T[]) {
@@ -120,12 +132,17 @@ export function excludeCaptureCoalition<T>(rankedValidators: T[], captureCount: 
   return rankedValidators.slice(captureCount);
 }
 
-export async function getPoolMetadata(accountId: string) {
+const poolMetadataCache = new Map<string, Promise<{ ownerId: string; feePercent: number }>>();
+
+async function readPoolMetadata(accountId: string) {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const metadata = Promise.all([
     readOnlyNear.view<string>(accountId, 'get_owner_id', {}),
     readOnlyNear.view<FeeFraction>(accountId, 'get_reward_fee_fraction', {}),
   ]);
+  // If the timeout wins the race, `metadata` is still pending and will usually
+  // reject; keep a handler attached so it never surfaces as an unhandled rejection.
+  metadata.catch(() => undefined);
   const timeout = new Promise<never>((_, reject) => {
     timeoutId = setTimeout(() => reject(new Error(`${accountId} compatibility check timed out.`)), 8_000);
   });
@@ -136,16 +153,37 @@ export async function getPoolMetadata(accountId: string) {
   return { ownerId, feePercent: (fee.numerator / fee.denominator) * 100 };
 }
 
+/**
+ * Cached for the discovery feed, where the same pool is read again after a
+ * restart or a prefetch. Callers that need a fresh compatibility check
+ * immediately before signing must use `verifyPoolCompatibility`.
+ */
+export function getPoolMetadata(accountId: string) {
+  const cached = poolMetadataCache.get(accountId);
+  if (cached) return cached;
+  const pending = readPoolMetadata(accountId);
+  poolMetadataCache.set(accountId, pending);
+  pending.catch(() => poolMetadataCache.delete(accountId));
+  return pending;
+}
+
+/** Always hits the network. Used on the path to the wallet. */
+export function verifyPoolCompatibility(accountId: string) {
+  const fresh = readPoolMetadata(accountId);
+  poolMetadataCache.set(accountId, fresh);
+  fresh.catch(() => poolMetadataCache.delete(accountId));
+  return fresh;
+}
+
 function toProfile(
   validator: RpcValidator,
   rank: number,
-  index: number,
   band: StakeBand,
   networkTotal?: bigint,
   metadata?: { ownerId: string; feePercent: number },
   saved?: SavedValidatorProfile,
 ): ValidatorProfile {
-  const copy = profileCopyFor(validator.account_id, index);
+  const copy = profileCopyFor(validator.account_id);
   return {
     accountId: validator.account_id,
     ownerId: metadata?.ownerId,
@@ -176,7 +214,7 @@ function toProfile(
 
 export function fallbackValidatorFeed(): ValidatorFeed {
   return {
-    validators: shuffled(fallbackValidators).map((validator, index) => toProfile(validator, index + 1, index, 'established')),
+    validators: shuffled(fallbackValidators).map((validator, index) => toProfile(validator, index + 1, 'established')),
     epochStartHeight: 207805934,
     live: false,
   };
@@ -192,12 +230,14 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
     response = { epoch_start_height: 207805934, current_validators: fallbackValidators };
   }
 
-  const allRanked = [...response.current_validators]
-    .sort((a, b) => (BigInt(a.stake) > BigInt(b.stake) ? -1 : 1));
+  const allRanked = [...response.current_validators].sort(byStakeDescending);
+  // One pass instead of a findIndex per card.
+  const rankByAccountId = new Map(allRanked.map((validator, index) => [validator.account_id, index + 1]));
   const networkTotal = totalStake(allRanked.map((validator) => validator.stake));
   const capture33Count = live ? validatorsToReachStakeShare(allRanked.map((validator) => validator.stake)) : undefined;
   const discoveryEligible = excludeCaptureCoalition(allRanked, capture33Count);
-  const candidates = randomizedCandidatesAcrossStakeBands(discoveryEligible);
+  const healthyPools = healthyPoolsByStake(discoveryEligible);
+  const candidates = candidatesAcrossStakeBands(healthyPools);
   let savedProfiles: Record<string, SavedValidatorProfile> = {};
   try {
     savedProfiles = await loadPublishedProfiles();
@@ -206,28 +246,28 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
   }
   const randomizedDeck = orderCandidatesAcrossStakeBands(candidates);
   const creatorSource = live ? allRanked.find((validator) => validator.account_id === CREATOR_POOL_ID && !validator.is_slashed) : undefined;
-  const creatorRank = creatorSource ? allRanked.findIndex((validator) => validator.account_id === CREATOR_POOL_ID) + 1 : 0;
+  // Banded against the same healthy-pool population as the deck, so the creator
+  // card can never claim a different band than a pool of the same size.
+  const creatorBandPosition = creatorSource
+    ? healthyPools.filter((pool) => byStakeDescending(pool, creatorSource) < 0).length
+    : 0;
   const creatorValidator = creatorSource ? toProfile(
     creatorSource,
-    creatorRank,
-    creatorRank - 1,
-    stakeBandForRank(creatorRank, allRanked.length),
+    rankByAccountId.get(creatorSource.account_id) ?? 0,
+    bandForPosition(creatorBandPosition, healthyPools.length),
     networkTotal,
     undefined,
     savedProfiles[creatorSource.account_id],
   ) : undefined;
 
-  const validators = randomizedDeck.map(({ validator, band }, index) => {
-    return toProfile(
-      validator,
-      allRanked.findIndex((item) => item.account_id === validator.account_id) + 1,
-      index,
-      band,
-      live ? networkTotal : undefined,
-      undefined,
-      savedProfiles[validator.account_id],
-    );
-  });
+  const validators = randomizedDeck.map(({ validator, band }) => toProfile(
+    validator,
+    rankByAccountId.get(validator.account_id) ?? 0,
+    band,
+    live ? networkTotal : undefined,
+    undefined,
+    savedProfiles[validator.account_id],
+  ));
 
   if (validators.length < 4 && live) {
     return {

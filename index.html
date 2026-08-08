@@ -2,7 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+    <!--
+      script-src is deliberately permissive: @hot-labs/near-connect runs each wallet
+      executor as inline script inside a sandboxed `srcdoc` iframe, which inherits this
+      policy. It accepts a `cspNonce`, so script-src can be locked down once the app is
+      served by something that can emit a per-response nonce. Until then this policy
+      covers the parts that do not depend on that: no plugins, no base-tag hijacking,
+      no form posts, and media/images constrained to HTTPS.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https: blob:; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: wss:; frame-src 'self' https: blob:; worker-src 'self' blob:; base-uri 'self'; form-action 'none'; object-src 'none'"
+    />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;1,400;1,500&family=Chivo:wght@400;500;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
@@ -10,6 +22,17 @@
     <meta name="theme-color" content="#f5f0e6" />
     <meta name="description" content="Swipe right on independent NEAR validators and build a diversified staking plan." />
     <title>Poolside — Meet your NEAR validators</title>
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Poolside" />
+    <meta property="og:title" content="Poolside — Meet your NEAR validators" />
+    <meta property="og:description" content="Swipe right on independent NEAR validators and build a diversified staking plan. Self-custodial: your wallet signs every stake." />
+    <meta property="og:image" content="/og-card.webp" />
+    <meta property="og:image:alt" content="Poolside: swipe right on decentralization." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Poolside — Meet your NEAR validators" />
+    <meta name="twitter:description" content="Swipe right on independent NEAR validators and build a diversified staking plan." />
+    <meta name="twitter:image" content="/og-card.webp" />
   </head>
   <body>
     <div id="root"></div>

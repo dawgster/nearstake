@@ -25,9 +25,31 @@ export interface VoteExpiryStatus {
 
 export const META_POOL_VOTE_LIFETIME_DAYS = 60;
 
+/**
+ * NEAR contracts variously report time in milliseconds, microseconds or
+ * nanoseconds. Guessing wrong here is silent and total: read a nanosecond value
+ * as milliseconds and every vote is "healthy" until the year 55,000, so the
+ * expiry warning and the refresh flow never fire at all. Normalize by
+ * magnitude, and surface an implausible value instead of scaling it.
+ */
+export function normalizeContractTimestampMs(timestamp: number): number {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) throw new Error('Meta Pool returned an invalid vote timestamp.');
+  // Boundaries sit between plausible present-day values in each unit:
+  // ms ≈ 1.7e12, µs ≈ 1.7e15, ns ≈ 1.7e18.
+  const milliseconds = timestamp >= 1e17 ? timestamp / 1e6
+    : timestamp >= 1e14 ? timestamp / 1e3
+      : timestamp;
+  // Anything outside 2020–2100 means the unit guess was wrong, not that the
+  // vote is ancient or futuristic.
+  if (milliseconds < 1.5e12 || milliseconds > 4.1e12) {
+    throw new Error('Meta Pool returned a vote timestamp outside the supported range.');
+  }
+  return milliseconds;
+}
+
 export function voteExpiryStatus(voteTimestamp: number, now = Date.now()): VoteExpiryStatus {
   const lifetime = META_POOL_VOTE_LIFETIME_DAYS * 24 * 60 * 60 * 1000;
-  const expiresAt = voteTimestamp + lifetime;
+  const expiresAt = normalizeContractTimestampMs(voteTimestamp) + lifetime;
   const daysRemaining = Math.max(0, Math.ceil((expiresAt - now) / (24 * 60 * 60 * 1000)));
   return { expiresAt, daysRemaining, state: expiresAt <= now ? 'expired' : daysRemaining <= 7 ? 'due-soon' : 'healthy' };
 }

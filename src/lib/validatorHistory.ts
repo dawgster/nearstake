@@ -1,7 +1,8 @@
 import type { ValidatorFeed, ValidatorProfile } from '@/types';
 
-const HISTORY_STORAGE_KEY = 'poolside:validator-epoch-history:v1';
-const MAX_EPOCHS = 90;
+const HISTORY_STORAGE_KEY = 'poolside:validator-epoch-history:v2';
+const LEGACY_HISTORY_KEYS = ['poolside:validator-epoch-history:v1'];
+const MAX_EPOCHS = 30;
 
 export interface ValidatorEpochSample {
   epochStartHeight: number;
@@ -31,34 +32,66 @@ function readHistory(): EpochSnapshot[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) || '[]') as unknown;
     return Array.isArray(parsed) ? parsed.filter((item): item is EpochSnapshot => Boolean(
-      item && typeof item === 'object' && Number.isFinite((item as EpochSnapshot).epochStartHeight),
+      item && typeof item === 'object' &&
+      Number.isFinite((item as EpochSnapshot).epochStartHeight) &&
+      (item as EpochSnapshot).validators && typeof (item as EpochSnapshot).validators === 'object',
     )) : [];
   } catch {
     return [];
   }
 }
 
+/**
+ * Writes newest-first, dropping the oldest epochs until the payload fits.
+ * A quota failure used to be swallowed, which silently froze the scorecard
+ * while the UI kept claiming to be observing new epochs.
+ */
+function writeHistory(snapshots: EpochSnapshot[]) {
+  if (typeof localStorage === 'undefined') return false;
+  let candidate = snapshots.slice(0, MAX_EPOCHS);
+  while (candidate.length > 0) {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(candidate));
+      return true;
+    } catch {
+      candidate = candidate.slice(0, Math.floor(candidate.length / 2));
+    }
+  }
+  try {
+    localStorage.removeItem(HISTORY_STORAGE_KEY);
+  } catch {
+    // Nothing left to try; the scorecard degrades to "no epochs observed".
+  }
+  return false;
+}
+
+function dropLegacyHistory() {
+  if (typeof localStorage === 'undefined') return;
+  LEGACY_HISTORY_KEYS.forEach((key) => {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // A storage that refuses removal will also refuse writes; nothing to do.
+    }
+  });
+}
+
+/**
+ * Opens an epoch, without recording anyone yet. Validators are added by
+ * `updateCurrentEpochValidator` as the user actually meets them, so the
+ * snapshot stays proportional to what was viewed rather than to the size of
+ * the whole validator set.
+ */
 export function recordValidatorEpoch(feed: ValidatorFeed) {
   if (typeof localStorage === 'undefined' || !feed.live) return false;
+  dropLegacyHistory();
   const history = readHistory();
   if (history.some((snapshot) => snapshot.epochStartHeight === feed.epochStartHeight)) return true;
-  const capturedAt = new Date().toISOString();
-  const snapshot: EpochSnapshot = {
+  return writeHistory([{
     epochStartHeight: feed.epochStartHeight,
-    capturedAt,
-    validators: Object.fromEntries(feed.validators.map((validator) => [validator.accountId, {
-      stakeYocto: validator.stakeYocto,
-      rank: validator.rank,
-      performancePercent: validator.uptime,
-      feePercent: validator.feePercent,
-    }])),
-  };
-  try {
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([snapshot, ...history].slice(0, MAX_EPOCHS)));
-    return true;
-  } catch {
-    return false;
-  }
+    capturedAt: new Date().toISOString(),
+    validators: {},
+  }, ...history]);
 }
 
 export function updateCurrentEpochValidator(validator: ValidatorProfile, epochStartHeight: number) {
@@ -72,12 +105,7 @@ export function updateCurrentEpochValidator(validator: ValidatorProfile, epochSt
     performancePercent: validator.uptime,
     feePercent: validator.feePercent,
   };
-  try {
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
-    return true;
-  } catch {
-    return false;
-  }
+  return writeHistory(history);
 }
 
 export function getValidatorTrend(accountId: string): ValidatorTrend {
@@ -99,4 +127,3 @@ export function getValidatorTrend(accountId: string): ValidatorTrend {
     rankChange: first.rank - last.rank,
   };
 }
-

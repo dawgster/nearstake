@@ -176,6 +176,42 @@ export function markOperationUnknown(operationId: string, error: unknown) {
   });
 }
 
+/**
+ * How long an intent may sit in `awaiting_wallet` before we stop implying the
+ * wallet is still open. A redirect wallet that never comes back leaves a record
+ * with no receipts and therefore no hash, which reconciliation cannot resolve —
+ * it would otherwise claim "Awaiting wallet" forever.
+ */
+export const STALE_INTENT_MS = 30 * 60 * 1000;
+
+export function expireStaleOperations(signerId: string, now = Date.now()) {
+  const operations = readAllOperations();
+  let changed = false;
+  const next = operations.map((operation) => {
+    const stale = operation.signerId === signerId &&
+      operation.status === 'awaiting_wallet' &&
+      operation.receipts.length === 0 &&
+      now - new Date(operation.createdAt).getTime() > STALE_INTENT_MS;
+    if (!stale) return operation;
+    changed = true;
+    return {
+      ...operation,
+      status: 'unknown' as const,
+      error: 'The wallet never reported back, so this intent was never confirmed. Check your account history before retrying.',
+      updatedAt: new Date(now).toISOString(),
+    };
+  });
+  if (changed) writeAllOperations(next);
+  return changed;
+}
+
+export function dismissOperation(operationId: string) {
+  const operations = readAllOperations();
+  const next = operations.filter((operation) => operation.operationId !== operationId);
+  if (next.length === operations.length) return false;
+  return writeAllOperations(next);
+}
+
 export function listOperations(signerId?: string) {
   return readAllOperations()
     .filter((operation) => !signerId || operation.signerId === signerId)

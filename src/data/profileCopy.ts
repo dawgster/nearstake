@@ -50,15 +50,18 @@ function hashAccount(accountId: string) {
   return Array.from(accountId).reduce((total, char) => ((total * 31) + char.charCodeAt(0)) >>> 0, 7);
 }
 
-export function profileCopyFor(accountId: string, index: number) {
+// Derived from the account ID alone, never from deck position: a validator's
+// personality, accent and hero crop are its identity across the shortlist, the
+// allocation rows and the distribution bars, so they must survive a reshuffle.
+export function profileCopyFor(accountId: string) {
   const seed = hashAccount(accountId);
   return {
-    title: titles[(seed + index) % titles.length],
-    tagline: taglines[(seed + (index * 3)) % taglines.length],
-    bio: bios[(seed + index) % bios.length],
-    funFact: funFacts[(seed + (index * 5)) % funFacts.length],
-    idealDelegator: idealDelegators[(seed + index) % idealDelegators.length],
-    accent: accents[(seed + index) % accents.length],
-    imagePosition: (seed + index) % 4,
+    title: titles[seed % titles.length],
+    tagline: taglines[(seed * 3) % taglines.length],
+    bio: bios[seed % bios.length],
+    funFact: funFacts[(seed * 5) % funFacts.length],
+    idealDelegator: idealDelegators[seed % idealDelegators.length],
+    accent: accents[seed % accents.length],
+    imagePosition: seed % 4,
   };
 }
