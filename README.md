@@ -46,6 +46,20 @@ npm run lint
 npm run build
 ```
 
+## Deploy
+
+Railway builds the `Dockerfile`: Node 22 for `npm run build`, then nginx serving `dist` with no Node runtime in production. `railway.toml` points at it and health-checks `/healthz`.
+
+Two things the config exists to get right:
+
+- **SPA fallback.** `/plan`, `/portfolio` and `/control` are client-side routes with no file behind them, so nginx falls back to `index.html`. Without it a refresh or a shared deep link 404s. `/assets/` is deliberately excluded from that fallback — a missing hashed file must 404 rather than return an HTML body under a `.js` URL, cached for a year.
+- **Build-time env.** Vite inlines `VITE_*` at build time, not runtime. Set `VITE_PROFILE_API_BASE_URL` and `VITE_VALIDATOR_HISTORY_API_BASE_URL` as Railway *variables before the build*, or the image ships with them empty and the app runs in local-profile mode with no history service. Changing them requires a rebuild, not a restart.
+
+```bash
+docker build -t nearstake .
+docker run --rm -e PORT=8080 -p 8080:8080 nearstake
+```
+
 ## Renamed from Poolside
 
 The app shipped earlier as Poolside. Two identifiers moved that are not just copy:
