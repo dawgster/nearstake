@@ -6,7 +6,7 @@ import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
 import { CREATOR_SHORTLIST_LIMIT } from '@/config';
 import { pathForView, viewFromPath } from '@/lib/navigation';
-import { clearSession, readSession, restoreDeckOrder, writeSession } from '@/lib/session';
+import { clearSession, readSession, restoreDeckOrder, writeSession, type DiscoverySession } from '@/lib/session';
 import { addToShortlist, shortlistLimit } from '@/lib/shortlist';
 import { fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
 import { dropLegacyLocalHistory } from '@/lib/validatorHistory';
@@ -57,19 +57,29 @@ const Home = () => {
     setSelectedProfile(accountId);
   }, []);
 
-  const loadFeed = useCallback(async (reuseDeckOrder?: string[]) => {
+  const loadFeed = useCallback(async (resume?: DiscoverySession) => {
     setLoadingError('');
     try {
       const nextFeed = await fetchValidatorFeed();
-      setFeed(reuseDeckOrder?.length
-        ? { ...nextFeed, validators: restoreDeckOrder(nextFeed.validators, reuseDeckOrder) }
-        : nextFeed);
+      // A saved deck order only describes the epoch it was captured in.
+      // Replaying it across an epoch boundary deals a stale order and buries
+      // whatever entered the set since.
+      const resumable = Boolean(resume?.deckOrder.length) && resume?.epochStartHeight === nextFeed.epochStartHeight;
+      if (resumable && resume) {
+        setFeed({ ...nextFeed, validators: restoreDeckOrder(nextFeed.validators, resume.deckOrder) });
+        return;
+      }
+      setFeed(nextFeed);
+      if (resume && (resume.currentIndex > 0 || resume.passed > 0)) {
+        setCurrentIndex(0);
+        setPassed(0);
+      }
     } catch (error) {
       setLoadingError(error instanceof Error ? error.message : 'Could not load the validator set.');
     }
   }, []);
 
-  useEffect(() => { void loadFeed(restored?.deckOrder); }, [loadFeed, restored]);
+  useEffect(() => { void loadFeed(restored); }, [loadFeed, restored]);
 
   // Epoch history moved to the history service; clear what earlier versions
   // accumulated in this browser.

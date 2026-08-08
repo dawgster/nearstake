@@ -1,5 +1,16 @@
 export const NetworkId = 'mainnet' as const;
 export const CREATOR_POOL_ID = 'zolanear.pool.near';
+/**
+ * Bumped whenever the deck changes shape — eligibility rules, band cuts, or
+ * wave quotas. A saved session stores the order it was swiping through; if the
+ * deck is rebuilt differently, replaying that order pins the user to a deck
+ * that no longer exists and hides everything the change was meant to surface.
+ *
+ * v2: endorsement-only chunk validators became eligible, which took the pool
+ * count from 90 to 346 and added the entire sub-590k NEAR long tail.
+ */
+export const DECK_ALGORITHM_VERSION = 2;
+
 export const BASE_SHORTLIST_LIMIT = 10;
 export const CREATOR_SHORTLIST_LIMIT = 11;
 // NEP-413 recipient: names the relying party inside the signed payload, so a

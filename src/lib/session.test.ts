@@ -45,6 +45,29 @@ describe('discovery session', () => {
     clearSession();
     expect(readSession()).toBeUndefined();
   });
+
+  it('drops a deck order built by older rules but keeps the shortlist', () => {
+    // The regression this guards: after eligibility changed, a saved session
+    // replayed the old deck first and buried every newly-eligible validator
+    // behind it — so the feed looked unchanged.
+    localStorage.setItem('nearstake:discovery-session:v1', JSON.stringify({
+      ...session,
+      version: 1,
+      deckVersion: 1,
+      savedAt: new Date().toISOString(),
+    }));
+
+    const restored = readSession();
+    expect(restored?.likedIds).toEqual(session.likedIds);
+    expect(restored?.deckOrder).toEqual([]);
+    expect(restored?.currentIndex).toBe(0);
+    expect(restored?.passed).toBe(0);
+  });
+
+  it('keeps the deck order when the rules have not changed', () => {
+    writeSession(session);
+    expect(readSession()?.deckOrder).toEqual(session.deckOrder);
+  });
 });
 
 describe('restoreDeckOrder', () => {

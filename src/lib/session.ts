@@ -1,3 +1,4 @@
+import { DECK_ALGORITHM_VERSION } from '@/config';
 import type { DiscoveryView, ValidatorProfile } from '@/types';
 
 const SESSION_STORAGE_KEY = 'nearstake:discovery-session:v1';
@@ -10,6 +11,8 @@ const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 export interface DiscoverySession {
   version: 1;
+  /** Which deck-building rules produced `deckOrder`. See DECK_ALGORITHM_VERSION. */
+  deckVersion: number;
   likedIds: string[];
   currentIndex: number;
   passed: number;
@@ -36,18 +39,26 @@ export function readSession(now = Date.now()): DiscoverySession | undefined {
     if (!VIEWS.includes(session.view)) return undefined;
     if (!Number.isInteger(session.currentIndex) || session.currentIndex < 0) return undefined;
     if (now - new Date(session.savedAt).getTime() > SESSION_TTL_MS) return undefined;
+
+    // The deck was built by different rules than the ones running now, so the
+    // saved order describes a deck that no longer exists. The shortlist is
+    // still the user's own choice and worth keeping; the position is not.
+    if (session.deckVersion !== DECK_ALGORITHM_VERSION) {
+      return { ...session, deckVersion: DECK_ALGORITHM_VERSION, deckOrder: [], currentIndex: 0, passed: 0 };
+    }
     return session;
   } catch {
     return undefined;
   }
 }
 
-export function writeSession(session: Omit<DiscoverySession, 'version' | 'savedAt'>) {
+export function writeSession(session: Omit<DiscoverySession, 'version' | 'savedAt' | 'deckVersion'>) {
   if (typeof localStorage === 'undefined') return false;
   try {
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
       ...session,
       version: 1,
+      deckVersion: DECK_ALGORITHM_VERSION,
       savedAt: new Date().toISOString(),
     } satisfies DiscoverySession));
     return true;
