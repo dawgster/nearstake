@@ -76,7 +76,7 @@ describe('sanitizeProfile', () => {
 
 describe('loadLocalProfiles', () => {
   it('drops malformed entries instead of handing them to the UI', () => {
-    localStorage.setItem('poolside:validator-profiles:v1', JSON.stringify({
+    localStorage.setItem('nearstake:validator-profiles:v1', JSON.stringify({
       'good.poolv1.near': valid,
       'bad.poolv1.near': { poolId: '', ownerId: '' },
     }));
@@ -85,7 +85,7 @@ describe('loadLocalProfiles', () => {
   });
 
   it('returns nothing for unparsable storage', () => {
-    localStorage.setItem('poolside:validator-profiles:v1', '{{{');
+    localStorage.setItem('nearstake:validator-profiles:v1', '{{{');
     expect(loadLocalProfiles()).toEqual({});
   });
 });

@@ -19,7 +19,7 @@ function App() {
           signAndSendTransactions: true,
         },
       }}>
-        <ErrorBoundary label="Poolside">
+        <ErrorBoundary label="NearStake">
           <Home />
         </ErrorBoundary>
       </NearProvider>

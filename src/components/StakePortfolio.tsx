@@ -190,7 +190,7 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
       {!signedAccountId ? (
         <section className="portfolio-connect-card">
           <span><Wallet size={34} /></span><p className="kicker">Wallet required</p><h2>Let’s find your stake.</h2>
-          <p>Connect the NEAR account that delegated to staking pools. Poolside only reads public contract balances until you choose an action.</p>
+          <p>Connect the NEAR account that delegated to staking pools. NearStake only reads public contract balances until you choose an action.</p>
           <button className="primary-action" type="button" onClick={() => void signIn()}><Wallet size={17} /> Connect NEAR wallet</button>
         </section>
       ) : loading && !portfolio ? (
@@ -263,7 +263,7 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
             <div className="rail-shortlist"><span>Saved shortlist</span><strong>{shortlist.length.toString().padStart(2, '0')}</strong></div>
             {shortlist.length ? <div className="rail-matches">{shortlist.slice(0, 4).map((validator, index) => <span className={`accent-${validator.accent}`} key={validator.accountId}>{index + 1}</span>)}<p>{shortlist.length} validator match{shortlist.length === 1 ? '' : 'es'} waiting.</p></div> : <p className="rail-empty">Swipe right on a few validators to create the destination mix.</p>}
             <button className="primary-action" type="button" onClick={mixReady ? onBuildMix : onBack}>{mixReady ? <>Open {shortlist.length}-validator mix <ArrowRight size={16} /></> : <>Start swiping · {shortlist.length}/{shortlistTarget} <ArrowRight size={16} /></>}</button>
-            <p className="rail-fine-print">Rebalancing is deliberately staged. Poolside never assumes an unstake or withdrawal succeeded; it refreshes the pool before the next action.</p>
+            <p className="rail-fine-print">Rebalancing is deliberately staged. NearStake never assumes an unstake or withdrawal succeeded; it refreshes the pool before the next action.</p>
           </aside>
         </div>
       )}

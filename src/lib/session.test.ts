@@ -30,13 +30,13 @@ describe('discovery session', () => {
   });
 
   it('ignores anything that is not a well-formed session', () => {
-    localStorage.setItem('poolside:discovery-session:v1', '{"version":1,"likedIds":"not-an-array"}');
+    localStorage.setItem('nearstake:discovery-session:v1', '{"version":1,"likedIds":"not-an-array"}');
     expect(readSession()).toBeUndefined();
-    localStorage.setItem('poolside:discovery-session:v1', 'not json at all');
+    localStorage.setItem('nearstake:discovery-session:v1', 'not json at all');
     expect(readSession()).toBeUndefined();
-    localStorage.setItem('poolside:discovery-session:v1', JSON.stringify({ ...session, version: 99 }));
+    localStorage.setItem('nearstake:discovery-session:v1', JSON.stringify({ ...session, version: 99 }));
     expect(readSession()).toBeUndefined();
-    localStorage.setItem('poolside:discovery-session:v1', JSON.stringify({ ...session, view: 'nowhere', version: 1, savedAt: new Date().toISOString() }));
+    localStorage.setItem('nearstake:discovery-session:v1', JSON.stringify({ ...session, view: 'nowhere', version: 1, savedAt: new Date().toISOString() }));
     expect(readSession()).toBeUndefined();
   });
 

@@ -24,7 +24,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error(`[poolside] ${this.props.label} failed to render`, error, info.componentStack);
+    console.error(`[nearstake] ${this.props.label} failed to render`, error, info.componentStack);
   }
 
   handleReset = () => {
@@ -46,7 +46,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <p className="boundary-detail">{error.message}</p>
         <div className="boundary-actions">
           <button className="primary-action" type="button" onClick={this.handleReset}>Try again</button>
-          <button className="secondary-action" type="button" onClick={() => window.location.reload()}>Reload Poolside</button>
+          <button className="secondary-action" type="button" onClick={() => window.location.reload()}>Reload NearStake</button>
         </div>
       </div>
     );

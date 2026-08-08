@@ -58,7 +58,7 @@ describe('trendFromSamples', () => {
   });
 });
 
-const HISTORY_API = 'https://history.poolside.test';
+const HISTORY_API = 'https://history.nearstake.test';
 
 /** Reloads the module so the build-time base URL is picked up fresh. */
 async function loadClient(baseUrl: string) {
@@ -151,14 +151,14 @@ describe('legacy browser history', () => {
   it('is cleared, since the browser is no longer the source of epoch history', () => {
     localStorage.setItem('poolside:validator-epoch-history:v1', '[{"epochStartHeight":1}]');
     localStorage.setItem('poolside:validator-epoch-history:v2', '[{"epochStartHeight":2}]');
-    localStorage.setItem('poolside:discovery-session:v1', '{"keep":true}');
+    localStorage.setItem('nearstake:discovery-session:v1', '{"keep":true}');
 
     dropLegacyLocalHistory();
 
     expect(localStorage.getItem('poolside:validator-epoch-history:v1')).toBeNull();
     expect(localStorage.getItem('poolside:validator-epoch-history:v2')).toBeNull();
     // Unrelated keys are left alone.
-    expect(localStorage.getItem('poolside:discovery-session:v1')).toBe('{"keep":true}');
+    expect(localStorage.getItem('nearstake:discovery-session:v1')).toBe('{"keep":true}');
   });
 
   it('does not fail a page load when storage refuses removal', () => {

@@ -181,7 +181,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
     // Submitted. A failure while recording or reconciling must not present as a
     // failed refresh.
     recordSubmittedOperation(operationId, [{ receiverId: META_POOL_VOTE_CONTRACT, methodName: 'refresh_vote_timestamps' }], outcomes);
-    setNotice('Vote refresh submitted. Poolside will keep it pending until NEAR confirms finality.');
+    setNotice('Vote refresh submitted. NearStake will keep it pending until NEAR confirms finality.');
     try {
       await reconcile();
     } finally {
@@ -193,7 +193,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
     return (
       <main className="control-room control-connect">
         <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
-        <section><span><Gauge size={38} /></span><p className="kicker">Poolside control room</p><h1>One place for<br /><em>every moving part.</em></h1><p>Connect the account you stake and vote with to reconcile transactions, monitor exit clocks, and compare your live portfolio to its target.</p><button className="primary-action" type="button" onClick={() => void signIn()}><Wallet size={17} /> Connect NEAR wallet</button></section>
+        <section><span><Gauge size={38} /></span><p className="kicker">NearStake control room</p><h1>One place for<br /><em>every moving part.</em></h1><p>Connect the account you stake and vote with to reconcile transactions, monitor exit clocks, and compare your live portfolio to its target.</p><button className="primary-action" type="button" onClick={() => void signIn()}><Wallet size={17} /> Connect NEAR wallet</button></section>
       </main>
     );
   }
@@ -202,7 +202,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
     <main className="control-room">
       <header className="control-hero">
         <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
-        <div><p className="kicker">Poolside control room</p><h1>Keep the mix<br /><em>honest.</em></h1><p>Actual balances, target drift, action deadlines, and transaction finality for <strong>{signedAccountId}</strong>.</p></div>
+        <div><p className="kicker">NearStake control room</p><h1>Keep the mix<br /><em>honest.</em></h1><p>Actual balances, target drift, action deadlines, and transaction finality for <strong>{signedAccountId}</strong>.</p></div>
         <button className="control-sync" type="button" onClick={() => void reconcile()} disabled={reconciling || loading}><RefreshCw className={reconciling || loading ? 'spin' : ''} size={16} /> Reconcile everything</button>
       </header>
 
@@ -232,7 +232,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
                   <em>{row.direction === 'over' ? `${displayNear(BigInt(row.differenceYocto))} to unbond` : row.direction === 'under' ? `${displayNear(BigInt(row.differenceYocto))} to add` : 'Balanced'}</em>
                 </div>
               ))}
-              <div className="staged-warning"><Clock3 size={16} /><p>Rebalance is staged: unstake excess, wait four epochs, withdraw, then add to underweight pools. Poolside never presents that as one atomic trade.</p></div>
+              <div className="staged-warning"><Clock3 size={16} /><p>Rebalance is staged: unstake excess, wait four epochs, withdraw, then add to underweight pools. NearStake never presents that as one atomic trade.</p></div>
               <button className="panel-action" type="button" onClick={onOpenPortfolio}>Manage rebalance stages <ArrowRight size={15} /></button>
             </div>
           )}
@@ -247,7 +247,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
             {!readyPositions.length && !coolingPositions.length && !urgentVotes.length && <div className="inbox-clear"><CheckCircle2 size={24} /><strong>Nothing urgent.</strong><p>Pool exits and Meta Pool vote deadlines will appear here.</p></div>}
           </div>
           {metaVoteExpiries.length > 0 && urgentVotes.length === 0 && <div className="vote-health"><Vote size={15} /><span>{metaVoteExpiries.length} validator vote{metaVoteExpiries.length === 1 ? '' : 's'} healthy · earliest expiry in {metaVoteExpiries[0].daysRemaining} days</span><button type="button" onClick={() => void refreshVotes()} disabled={refreshingVotes}>Refresh now</button></div>}
-          {unreadableVoteCount > 0 && <div className="vote-health vote-health-warning"><AlertTriangle size={15} /><span>{unreadableVoteCount} vote position{unreadableVoteCount === 1 ? '' : 's'} reported a timestamp Poolside could not read, so no expiry is shown for {unreadableVoteCount === 1 ? 'it' : 'them'}.</span></div>}
+          {unreadableVoteCount > 0 && <div className="vote-health vote-health-warning"><AlertTriangle size={15} /><span>{unreadableVoteCount} vote position{unreadableVoteCount === 1 ? '' : 's'} reported a timestamp NearStake could not read, so no expiry is shown for {unreadableVoteCount === 1 ? 'it' : 'them'}.</span></div>}
         </section>
 
         {voteTarget && voteDrift.length > 0 && (
@@ -273,7 +273,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
 
         <section className="control-panel activity-panel">
           <header><div><p className="kicker">Activity + finality</p><h2>Wallet operations</h2></div><Activity size={24} /></header>
-          {!operations.length ? <div className="control-empty"><p>No Poolside wallet operations have been recorded for this account in this browser.</p></div> : (
+          {!operations.length ? <div className="control-empty"><p>No NearStake wallet operations have been recorded for this account in this browser.</p></div> : (
             <div className="operation-list">
               {operations.slice(0, 10).map((operation) => (
                 <article key={operation.operationId} className={`operation-row status-${operation.status}`}>

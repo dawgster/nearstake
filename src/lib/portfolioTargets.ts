@@ -1,7 +1,7 @@
 import type { StakingPosition } from '@/lib/stakingPortfolio';
 
-const TARGET_STORAGE_KEY = 'poolside:portfolio-targets:v1';
-const TARGET_EVENT = 'poolside:portfolio-targets-changed';
+const TARGET_STORAGE_KEY = 'nearstake:portfolio-targets:v1';
+const TARGET_EVENT = 'nearstake:portfolio-targets-changed';
 
 export type PortfolioTargetMode = 'direct' | 'metapool';
 

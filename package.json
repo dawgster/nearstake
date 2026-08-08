@@ -1,9 +1,9 @@
 {
-  "name": "poolside-near",
+  "name": "nearstake",
   "private": true,
   "type": "module",
   "version": "1.0.0",
-  "description": "Poolside — playful NEAR validator discovery and self-custodial direct staking.",
+  "description": "NearStake — sexy validators NEAR you. Playful NEAR validator discovery and self-custodial direct staking.",
   "license": "MIT",
   "engines": {
     "node": ">=20.19"

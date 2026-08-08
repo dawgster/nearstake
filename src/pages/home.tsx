@@ -289,11 +289,11 @@ const Home = () => {
 
           <div className="capture-card">
             <div className="capture-icon"><ShieldHalf size={22} /><span>33%</span></div>
-            <div><p className="kicker">Excluded capture line · 33%</p><strong>{feed?.capture33Count ?? '…'} validators</strong><small>{feed?.capture33Count ? `The top ${feed.capture33Count} currently reach one-third of active stake, so Poolside removes them from discovery.` : 'Calculating and excluding the smallest top-validator coalition that reaches one-third of active stake.'}</small></div>
+            <div><p className="kicker">Excluded capture line · 33%</p><strong>{feed?.capture33Count ?? '…'} validators</strong><small>{feed?.capture33Count ? `The top ${feed.capture33Count} currently reach one-third of active stake, so NearStake removes them from discovery.` : 'Calculating and excluding the smallest top-validator coalition that reaches one-third of active stake.'}</small></div>
           </div>
 
           <div className="how-it-works">
-            <p className="kicker">How Poolside works</p>
+            <p className="kicker">How NearStake works</p>
             <ol>
               <li><span>01</span><p><strong>Meet the pool</strong>Real epoch stats, actual fee, a little personality.</p></li>
               <li><span>02</span><p><strong>Find up to ten</strong>Keep swiping, or build early after your first match.</p></li>
@@ -301,7 +301,7 @@ const Home = () => {
             </ol>
           </div>
 
-          <div className="chain-note"><ShieldCheck size={18} /><p>Stats come from NEAR mainnet via <strong>NEAR Kit</strong>. Poolside never holds funds.</p></div>
+          <div className="chain-note"><ShieldCheck size={18} /><p>Stats come from NEAR mainnet via <strong>NEAR Kit</strong>. NearStake never holds funds.</p></div>
         </section>
 
         <section className="deck-column">
@@ -424,8 +424,8 @@ function RouteLoading({ label }: { label: string }) {
 function TopBar({ onOpenStudio, onOpenPortfolio, onOpenControl }: { onOpenStudio: () => void; onOpenPortfolio: () => void; onOpenControl: () => void }) {
   return (
     <header className="topbar">
-      <a className="brand" href="/" aria-label="Poolside home"><span className="brand-mark">P</span><span>POOL<em>SIDE</em></span></a>
-      <div className="topbar-center"><span>Swipe right on decentralization</span><Sparkles size={14} /></div>
+      <a className="brand" href="/" aria-label="NearStake home"><span className="brand-mark">N</span><span>NEAR<em>STAKE</em></span></a>
+      <div className="topbar-center"><span>Sexy validators <b>NEAR</b> you</span><Sparkles size={14} /></div>
       <nav>
         <button className="control-link" type="button" onClick={onOpenControl}><Activity size={15} /><span>Control room</span></button>
         <button className="portfolio-link" type="button" onClick={onOpenPortfolio}><Landmark size={15} /><span>My stake</span></button>

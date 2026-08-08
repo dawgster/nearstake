@@ -1,10 +1,10 @@
-# Poolside validator history API
+# NearStake validator history API
 
 Set `VITE_VALIDATOR_HISTORY_API_BASE_URL` to enable multi-epoch validator scorecards. Without it, the frontend states that history is unavailable and shows only current-epoch figures read straight from mainnet.
 
 ## Why this is a service and not browser storage
 
-Epoch history is an indexing job. Poolside previously accumulated it in `localStorage` from whatever the current session happened to look at, which could never be more than one browser's sample:
+Epoch history is an indexing job. NearStake previously accumulated it in `localStorage` from whatever the current session happened to look at, which could never be more than one browser's sample:
 
 - a first-time visitor always saw a single epoch, so the trend never rendered;
 - a trend required the same person to return to the same browser across several 12-hour epochs *and* open the same validator each time;

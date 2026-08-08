@@ -1,6 +1,6 @@
 import type { DiscoveryView, ValidatorProfile } from '@/types';
 
-const SESSION_STORAGE_KEY = 'poolside:discovery-session:v1';
+const SESSION_STORAGE_KEY = 'nearstake:discovery-session:v1';
 /**
  * Long enough to survive a wallet redirect, a browser restart, or coming back
  * after lunch; short enough that a shortlist never outlives the epoch data it

@@ -253,7 +253,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
       recordSubmittedOperation(operationId, directPlan.allocations.map((allocation) => ({ receiverId: allocation.validatorId, methodName: 'deposit_and_stake' })), outcomes);
       savePortfolioTarget({ signerId: signedAccountId, mode: 'direct', weights, sourceOperationId: operationId });
     } catch (bookkeepingError) {
-      console.error('[poolside] could not record the submitted stake locally', bookkeepingError);
+      console.error('[nearstake] could not record the submitted stake locally', bookkeepingError);
     }
     void getBalance(signedAccountId).then(setAvailableBalance).catch(() => setAvailableBalance(undefined));
     setPending(false);
@@ -321,7 +321,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
       recordSubmittedOperation(operationId, actions.map((action) => ({ receiverId: META_POOL_VOTE_CONTRACT, methodName: action.methodName })), outcomes);
       savePortfolioTarget({ signerId: signedAccountId, mode: 'metapool', weights, sourceOperationId: operationId });
     } catch (bookkeepingError) {
-      console.error('[poolside] could not record the submitted vote locally', bookkeepingError);
+      console.error('[nearstake] could not record the submitted vote locally', bookkeepingError);
     }
     void fetchMetaPoolVotingState(signedAccountId).then(setMetaState).catch(() => undefined);
     setPending(false);
@@ -461,7 +461,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
               <div>
                 <small>A little louder? This one is ours.</small>
                 <p>Let’s turn the mix up to 11 with <strong>{creatorValidator.accountId}</strong>.</p>
-                <em>Poolside’s creator pool · optional and never preselected.</em>
+                <em>NearStake’s creator pool · optional and never preselected.</em>
               </div>
               <button type="button" onClick={() => void addCreatorPool()} disabled={creatorSuggestionStatus === 'checking' || Object.keys(weights).length >= maxValidators}>
                 <span>{creatorSuggestionStatus === 'checking' ? <LoaderCircle className="spin" size={16} /> : <Plus size={17} />}</span>
@@ -536,7 +536,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
                   </details>
                 </>
               ) : (
-                <p className="comparison-unavailable">Live stake shares are unavailable, so Poolside won’t estimate a comparison.</p>
+                <p className="comparison-unavailable">Live stake shares are unavailable, so NearStake won’t estimate a comparison.</p>
               )}
             </section>
           )}
@@ -564,7 +564,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
                 ? signedAccountId ? <><ShieldCheck size={18} /> Review & stake {totalNear || '0'} Ⓝ</> : <><Wallet size={18} /> Connect wallet to stake</>
                 : signedAccountId ? <><Vote size={18} /> Review {metaActionCount} vote update{metaActionCount === 1 ? '' : 's'}</> : <><Wallet size={18} /> Connect wallet to vote</>}
           </button>
-          <p className="fine-print">{mode === 'direct' ? 'Poolside never receives custody. This is a diversification tool, not investment advice.' : 'Poolside reads current positions again before submission and never moves mpDAO or NEAR.'}</p>
+          <p className="fine-print">{mode === 'direct' ? 'NearStake never receives custody. This is a diversification tool, not investment advice.' : 'NearStake reads current positions again before submission and never moves mpDAO or NEAR.'}</p>
         </aside>
       </div>
     </main>

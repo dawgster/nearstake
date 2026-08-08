@@ -105,7 +105,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
     try {
       const challenge = await requestProfileNonce(poolId, ownerId);
       const message = JSON.stringify({
-        action: 'poolside.validator-profile.claim.v1',
+        action: 'nearstake.validator-profile.claim.v1',
         poolId,
         ownerId,
         profile: { ...fields, media: profileMedia },

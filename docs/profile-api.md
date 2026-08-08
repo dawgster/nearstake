@@ -1,4 +1,4 @@
-# Poolside validator profile API
+# NearStake validator profile API
 
 Set `VITE_PROFILE_API_BASE_URL` to enable durable, moderated validator profiles. Without it, the frontend deliberately labels signed profiles as browser-local.
 

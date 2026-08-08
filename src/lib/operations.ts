@@ -1,7 +1,7 @@
 import { readOnlyNear } from '@/lib/validators';
 
-const OPERATION_STORAGE_KEY = 'poolside:operations:v2';
-const OPERATION_EVENT = 'poolside:operations-changed';
+const OPERATION_STORAGE_KEY = 'nearstake:operations:v2';
+const OPERATION_EVENT = 'nearstake:operations-changed';
 
 export type OperationKind = 'direct-stake' | 'metapool-vote' | 'metapool-refresh' | 'unstake' | 'rebalance-unstake' | 'withdraw';
 export type OperationStatus = 'awaiting_wallet' | 'submitted' | 'finalized' | 'failed' | 'unknown';

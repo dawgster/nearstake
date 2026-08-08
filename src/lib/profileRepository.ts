@@ -2,7 +2,7 @@ import { generateNonce } from 'near-kit';
 import { PROFILE_API_BASE_URL, PROFILE_RECIPIENT } from '@/config';
 import type { MediaKind, ProfileMedia, SavedValidatorProfile } from '@/types';
 
-const PROFILE_STORAGE_KEY = 'poolside:validator-profiles:v1';
+const PROFILE_STORAGE_KEY = 'nearstake:validator-profiles:v1';
 
 export interface ProfileNonceChallenge {
   nonce: Uint8Array;

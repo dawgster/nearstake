@@ -1,6 +1,8 @@
-# Poolside
+# NearStake
 
-Poolside is a playful NEAR validator discovery and direct-staking prototype. People swipe through active mainnet staking pools, shortlist the ones they like, tune allocation weights, and submit one `deposit_and_stake` transaction per pool from their own wallet.
+**Sexy validators NEAR you.** — [nearstake.date](https://nearstake.date)
+
+NearStake is a playful NEAR validator discovery and direct-staking prototype. People swipe through active mainnet staking pools, shortlist the ones they like, tune allocation weights, and submit one `deposit_and_stake` transaction per pool from their own wallet.
 
 ## What works
 
@@ -44,6 +46,13 @@ npm run lint
 npm run build
 ```
 
+## Renamed from Poolside
+
+The app shipped earlier as Poolside. Two identifiers moved that are not just copy:
+
+- **Browser storage** was prefixed `poolside:`. `src/lib/storageMigration.ts` copies each key to `nearstake:` once, at boot in `main.tsx` — before the first render, because `Home` reads the saved session while it renders. Without that ordering the migration would miss exactly the load that matters. It never overwrites data already under the new name, and it is safe to delete once no browser is likely to hold `poolside:` keys.
+- **The NEP-413 signed payload** changed: the `recipient` is now `nearstake.date` and the message action is `nearstake.validator-profile.claim.v1`. Both are serialized into the bytes an owner signs, so **any profile signature issued under the old name no longer verifies**. Nothing was published remotely, so nothing needed re-signing — but a rename after real profiles exist would require owners to sign again.
+
 ## Known limits
 
 - `index.html` ships a Content-Security-Policy, but `script-src` is permissive because `@hot-labs/near-connect` runs each wallet executor as inline script inside a sandboxed `srcdoc` iframe that inherits the page policy. It accepts a `cspNonce`, so `script-src` can be tightened once the app is served by something that can emit a per-response nonce.
@@ -52,11 +61,11 @@ npm run build
 
 ## Safety model
 
-Poolside is self-custodial: it never receives or holds funds. A connected wallet signs the direct staking transactions. The amount planner keeps a 0.25 NEAR UI reserve for gas and serializes attached deposits as exact yoctoNEAR strings.
+NearStake is self-custodial: it never receives or holds funds. A connected wallet signs the direct staking transactions. The amount planner keeps a 0.25 NEAR UI reserve for gas and serializes attached deposits as exact yoctoNEAR strings.
 
-Meta Pool mode does not directly move or stake the user's NEAR. It changes mpDAO voting positions that influence Meta Pool's vote-directed validator allocation. Poolside reads the current on-chain position immediately before submission, expresses voting power as exact 24-decimal integers, releases decreases before increases, and uses absolute `rebalance` targets for existing positions. Meta Pool still determines validator eligibility and applies delegation gradually under its own rules.
+Meta Pool mode does not directly move or stake the user's NEAR. It changes mpDAO voting positions that influence Meta Pool's vote-directed validator allocation. NearStake reads the current on-chain position immediately before submission, expresses voting power as exact 24-decimal integers, releases decreases before increases, and uses absolute `rebalance` targets for existing positions. Meta Pool still determines validator eligibility and applies delegation gradually under its own rules.
 
-The portfolio uses FastNEAR only to discover pools an account has interacted with. Every displayed balance and withdrawal flag comes from that pool's authoritative `get_account` view. Before staking, voting, unstaking, refreshing, or withdrawing, Poolside records the intent. Wallet outcomes remain submitted or unknown until the Control Room checks the transaction and all receipts at NEAR `FINAL`; an interrupted wallet flow is never labeled failed merely because the browser did not receive a response. Rebalancing is intentionally not presented as atomic: unstake, wait four epochs, withdraw, and restake are separate wallet-approved stages. To avoid resetting a combined cooldown, Poolside asks the user to finish an existing unstake/withdraw cycle on a pool before starting another one there.
+The portfolio uses FastNEAR only to discover pools an account has interacted with. Every displayed balance and withdrawal flag comes from that pool's authoritative `get_account` view. Before staking, voting, unstaking, refreshing, or withdrawing, NearStake records the intent. Wallet outcomes remain submitted or unknown until the Control Room checks the transaction and all receipts at NEAR `FINAL`; an interrupted wallet flow is never labeled failed merely because the browser did not receive a response. Rebalancing is intentionally not presented as atomic: unstake, wait four epochs, withdraw, and restake are separate wallet-approved stages. To avoid resetting a combined cooldown, NearStake asks the user to finish an existing unstake/withdraw cycle on a pool before starting another one there.
 
 The validator-owner studio proves that the signing account matches the pool contract's on-chain owner and cryptographically verifies the NEP-413 signature. Set `VITE_PROFILE_API_BASE_URL` to use the production service contract documented in [`docs/profile-api.md`](docs/profile-api.md). Without it, the app explicitly uses browser-local profile mode. The profile service is responsible for:
 
@@ -72,11 +81,11 @@ Profiles read back from the service are re-validated in the browser before they 
 
 ## Data and product notes
 
-Poolside holds no server state of its own. Everything it displays comes from NEAR directly, or from one of two optional read-mostly services it can be pointed at: the [profile service](docs/profile-api.md) for signed validator profiles, and the [validator history service](docs/validator-history-api.md) for indexed multi-epoch scorecards. Both are absent by default and both degrade to an explicit "not configured" state rather than to a fabricated one. Neither ever touches funds.
+NearStake holds no server state of its own. Everything it displays comes from NEAR directly, or from one of two optional read-mostly services it can be pointed at: the [profile service](docs/profile-api.md) for signed validator profiles, and the [validator history service](docs/validator-history-api.md) for indexed multi-epoch scorecards. Both are absent by default and both degrade to an explicit "not configured" state rather than to a fabricated one. Neither ever touches funds.
 
-The feed shows current epoch production performance and pool fee—not a predicted APY. Poolside waits for current mainnet data, groups healthy pool-shaped validators into stake-size bands, randomizes within each band, and interleaves every candidate in 2/3/5 waves. No artificial card cap is applied. Emerging pools make up half of each complete wave while enough remain, so discovery is not dominated by the biggest operators. Pool metadata loads lazily for the visible profile, and every selected pool must pass a fresh standard staking-pool compatibility check before direct staking reaches the wallet. It is still a discovery interface, not a recommendation engine or investment advice.
+The feed shows current epoch production performance and pool fee—not a predicted APY. NearStake waits for current mainnet data, groups healthy pool-shaped validators into stake-size bands, randomizes within each band, and interleaves every candidate in 2/3/5 waves. No artificial card cap is applied. Emerging pools make up half of each complete wave while enough remain, so discovery is not dominated by the biggest operators. Pool metadata loads lazily for the visible profile, and every selected pool must pass a fresh standard staking-pool compatibility check before direct staking reaches the wallet. It is still a discovery interface, not a recommendation engine or investment advice.
 
-The 33% capture line is recalculated from the entire current validator set, not just the pools in the feed. It is the minimum number of largest validators whose combined active stake reaches at least one-third of the network total. Poolside excludes every validator in that top coalition—including the validator whose stake crosses the threshold—before compatibility checks and randomized stake-band ordering. A higher count signals a more distributed stake set.
+The 33% capture line is recalculated from the entire current validator set, not just the pools in the feed. It is the minimum number of largest validators whose combined active stake reaches at least one-third of the network total. NearStake excludes every validator in that top coalition—including the validator whose stake crosses the threshold—before compatibility checks and randomized stake-band ordering. A higher count signals a more distributed stake set.
 
 Direct staking has a delayed exit: unstaking generally requires four epochs before withdrawal. Users should review validator performance, fees, and pool behavior themselves.
 

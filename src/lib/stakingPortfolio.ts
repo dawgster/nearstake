@@ -117,7 +117,7 @@ export async function fetchStakingPortfolio(accountId: string, extraPoolIds: str
     rows = await discoverPoolRows(accountId);
   } catch {
     discoveryComplete = false;
-    warning = 'Pool discovery is temporarily unavailable. Showing positions found in your current Poolside shortlist.';
+    warning = 'Pool discovery is temporarily unavailable. Showing positions found in your current NearStake shortlist.';
   }
 
   const relationshipHeights = new Map(rows.map((row) => [row.pool_id, row.last_update_block_height ?? undefined]));

@@ -2,7 +2,11 @@ export const NetworkId = 'mainnet' as const;
 export const CREATOR_POOL_ID = 'zolanear.pool.near';
 export const BASE_SHORTLIST_LIMIT = 10;
 export const CREATOR_SHORTLIST_LIMIT = 11;
-export const PROFILE_RECIPIENT = 'poolside.near';
+// NEP-413 recipient: names the relying party inside the signed payload, so a
+// signature produced for NearStake cannot be replayed at another app. The
+// domain is used rather than a `.near` account because it is the identity the
+// project demonstrably controls.
+export const PROFILE_RECIPIENT = 'nearstake.date';
 export const GAS_PER_STAKE = '50000000000000';
 export const GAS_PER_META_VOTE = '50000000000000';
 export const META_POOL_REFRESH_DEPOSIT = '10000000000000000000000';

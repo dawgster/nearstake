@@ -1,5 +1,5 @@
 ---
-name: Poolside
+name: NearStake
 description: A playful, evidence-first interface for diversified self-custodial NEAR staking.
 colors:
   pool-paper: "#f4efe4"
@@ -101,13 +101,13 @@ components:
     padding: "19px 22px 14px"
 ---
 
-# Design System: Poolside
+# Design System: NearStake
 
 ## 1. Overview
 
 **Creative North Star: "The Validator Dating Deck"**
 
-Poolside feels like a physical deck of promising candidates laid beside a compact scorecard. The system uses playful profile language, bold printed color, and tactile controls to invite exploration; live validator evidence, wallet state, and protocol constraints stay close enough to keep every decision grounded.
+NearStake feels like a physical deck of promising candidates laid beside a compact scorecard. The system uses playful profile language, bold printed color, and tactile controls to invite exploration; live validator evidence, wallet state, and protocol constraints stay close enough to keep every decision grounded.
 
 The interface is expressive without becoming speculative. It favors paper-like surfaces, ink borders, asymmetrical offset shadows, and compact evidence labels over glossy crypto effects. It explicitly rejects casino-like crypto hype and needlessly dense institutional finance UI.
 
@@ -153,7 +153,7 @@ The palette pairs sun-faded paper neutrals with confident tomato, cobalt, moss, 
 
 **The Evidence Color Rule.** Accent color must communicate an action, workflow, identity, or state; it is never ambient decoration.
 
-**The Meta Pool Boundary Rule.** Meta Lime and Meta Ink stay inside Meta Pool voting contexts and must not replace Poolside's tomato primary action.
+**The Meta Pool Boundary Rule.** Meta Lime and Meta Ink stay inside Meta Pool voting contexts and must not replace NearStake's tomato primary action.
 
 ## 3. Typography
 
@@ -181,7 +181,7 @@ The palette pairs sun-faded paper neutrals with confident tomato, cobalt, moss, 
 
 ## 4. Elevation
 
-Poolside uses a hybrid of flat tonal layering and structural offset shadows. Most containers are defined by a one-pixel ink border; shadows are short, directional, and intentionally physical rather than diffuse ambient glow. Modal and swipe surfaces may use stronger depth because they genuinely leave the page plane.
+NearStake uses a hybrid of flat tonal layering and structural offset shadows. Most containers are defined by a one-pixel ink border; shadows are short, directional, and intentionally physical rather than diffuse ambient glow. Modal and swipe surfaces may use stronger depth because they genuinely leave the page plane.
 
 ### Shadow Vocabulary
 
@@ -240,7 +240,7 @@ Allocation review compares the proposed mix with a network-weighted benchmark ac
 
 ### Creator Pool Suggestion
 
-The allocation list may end with one subdued, clearly disclosed suggestion for the Poolside creator’s validator. Use “Let’s turn the mix up to 11” as the playful headline while labeling the pool as Poolside’s. Keep the row neutral and the plus action colorful but conventional. The pool is never preselected: verify compatibility after the click, preserve a 100% total while rebalancing, and show a literal failure state if verification does not succeed. Ten is the standard cap; the creator pool alone unlocks an eleventh slot.
+The allocation list may end with one subdued, clearly disclosed suggestion for the NearStake creator’s validator. Use “Let’s turn the mix up to 11” as the playful headline while labeling the pool as NearStake’s. Keep the row neutral and the plus action colorful but conventional. The pool is never preselected: verify compatibility after the click, preserve a 100% total while rebalancing, and show a literal failure state if verification does not succeed. Ten is the standard cap; the creator pool alone unlocks an eleventh slot.
 
 ## 6. Do's and Don'ts
 
@@ -256,7 +256,7 @@ The allocation list may end with one subdued, clearly disclosed suggestion for t
 ### Don't:
 
 - **Don't** resemble casino-like crypto hype: no speculative urgency, neon trading theatrics, or implied returns.
-- **Don't** turn Poolside into a needlessly dense institutional finance dashboard; progressively reveal protocol detail around the action it affects.
+- **Don't** turn NearStake into a needlessly dense institutional finance dashboard; progressively reveal protocol detail around the action it affects.
 - **Don't** use dating-app parody to hide staking risk, transaction uncertainty, fees, reserves, or unbonding time.
 - **Don't** use Meta Lime outside Meta Pool voting contexts or let it compete with Match Tomato as the product primary.
 - **Don't** apply the signature deck's offset shadow or rounded silhouette to every panel.
