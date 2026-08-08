@@ -40,7 +40,7 @@ NearStake should not resemble casino-like crypto hype or a needlessly dense inst
 
 ## Design Principles
 
-1. **Make diversification feel approachable.** Use familiar, playful interaction to lower the barrier to comparing validators and building a mix.
+1. **Make diversification feel approachable.** Use familiar, playful interaction to lower the barrier to comparing validators and building a mix. Discovery is deliberately weighted toward the long tail — seven of every ten cards are emerging pools, and stake bands are equal thirds of eligible *stake* rather than of validator count, so "emerging" describes a pool's real position in the distribution rather than an arbitrary rank percentile. Showing the largest eligible operators in proportion to their number would quietly reinforce the concentration the product exists to reduce.
 2. **Let evidence close the decision.** Personality earns attention, but current validator data, fees, concentration context, and pool compatibility support the choice.
 3. **Keep self-custody visible.** Make wallet approval, direct contract calls, reserves, and the fact that NearStake never holds funds easy to understand.
 4. **Be playful about discovery and precise about money.** Humor can carry the experience, but balances, transaction finality, waiting periods, and unknown outcomes need literal language.

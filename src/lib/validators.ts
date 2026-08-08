@@ -27,15 +27,15 @@ interface FeeFraction {
   denominator: number;
 }
 
-interface PoolCandidate {
-  validator: RpcValidator;
-  band: StakeBand;
-}
-
+// Weighted hard toward the long tail. The product exists to move stake away
+// from validators that already have plenty, so a full wave of ten cards is
+// seven emerging pools, two mid-sized and one established — not the 2/3/5 it
+// started as, which still gave the largest eligible operators a fifth of the
+// deck.
 const deckQuotas: Record<StakeBand, number> = {
-  established: 2,
-  'mid-sized': 3,
-  emerging: 5,
+  established: 1,
+  'mid-sized': 2,
+  emerging: 7,
 };
 
 const readOnlyNear = new Near({ network: 'mainnet' });
@@ -73,18 +73,28 @@ function performancePercent(validator: RpcValidator) {
   return endorsementsExpected > 0 ? Math.min(100, (endorsementsProduced / endorsementsExpected) * 100) : 0;
 }
 
-// The single definition of where the band cuts fall. Both the deck and the
-// creator pool resolve their band through this, against the same healthy-pool
-// population, so the two can no longer disagree.
-function bandCuts(healthyPoolCount: number) {
-  const establishedEnd = Math.max(1, Math.ceil(healthyPoolCount * 0.2));
-  return { establishedEnd, midSizedEnd: Math.max(establishedEnd + 1, Math.ceil(healthyPoolCount * 0.5)) };
-}
-
-function bandForPosition(position: number, healthyPoolCount: number): StakeBand {
-  const { establishedEnd, midSizedEnd } = bandCuts(healthyPoolCount);
-  if (position < establishedEnd) return 'established';
-  return position < midSizedEnd ? 'mid-sized' : 'emerging';
+/**
+ * Bands are equal thirds of *stake*, not of validator count.
+ *
+ * Splitting by rank percentile — top 20% established, next 30% mid-sized —
+ * hides how skewed the distribution is. A handful of eligible pools can hold
+ * as much stake as the entire rest of the set combined, so "top 20% by count"
+ * quietly files genuinely small operators alongside large ones, and the
+ * emerging band ends up meaning far less than it sounds like.
+ *
+ * Splitting by cumulative stake means each band carries a third of the
+ * eligible stake. Because the distribution is heavily skewed, the emerging
+ * third holds most of the operators — which is exactly the population this
+ * app is trying to surface.
+ *
+ * `stakeAbove` is the combined stake of every eligible pool larger than this
+ * one. Both the deck and the creator pool resolve their band through this
+ * function against the same population, so the two cannot disagree.
+ */
+export function bandForStakeShare(stakeAbove: bigint, eligibleTotal: bigint): StakeBand {
+  if (eligibleTotal <= 0n) return 'emerging';
+  if (stakeAbove * 3n < eligibleTotal) return 'established';
+  return stakeAbove * 3n < eligibleTotal * 2n ? 'mid-sized' : 'emerging';
 }
 
 function shuffled<T>(items: T[]) {
@@ -104,11 +114,13 @@ function healthyPoolsByStake(validators: RpcValidator[]) {
 
 // Classification only. Randomization happens once, in
 // orderCandidatesAcrossStakeBands, which re-partitions by band anyway.
-function candidatesAcrossStakeBands(healthyPools: RpcValidator[]): PoolCandidate[] {
-  return healthyPools.map((validator, position) => ({
-    validator,
-    band: bandForPosition(position, healthyPools.length),
-  }));
+export function candidatesAcrossStakeBands<T extends { stake: string }>(healthyPools: T[], eligibleTotal: bigint): Array<{ validator: T; band: StakeBand }> {
+  let stakeAbove = 0n;
+  return healthyPools.map((validator) => {
+    const band = bandForStakeShare(stakeAbove, eligibleTotal);
+    stakeAbove += BigInt(validator.stake);
+    return { validator, band };
+  });
 }
 
 export function orderCandidatesAcrossStakeBands<T extends { band: StakeBand }>(candidates: T[]) {
@@ -126,7 +138,7 @@ export function orderCandidatesAcrossStakeBands<T extends { band: StakeBand }>(c
 }
 
 /**
- * Re-randomizes an existing deck through the same 2/3/5 band waves used to
+ * Re-randomizes an existing deck through the same 1/2/7 band waves used to
  * build it, so "take another lap" genuinely deals a different order rather than
  * replaying the one just finished.
  */
@@ -246,7 +258,8 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
   const capture33Count = live ? validatorsToReachStakeShare(allRanked.map((validator) => validator.stake)) : undefined;
   const discoveryEligible = excludeCaptureCoalition(allRanked, capture33Count);
   const healthyPools = healthyPoolsByStake(discoveryEligible);
-  const candidates = candidatesAcrossStakeBands(healthyPools);
+  const eligibleTotal = totalStake(healthyPools.map((validator) => validator.stake));
+  const candidates = candidatesAcrossStakeBands(healthyPools, eligibleTotal);
   let savedProfiles: Record<string, SavedValidatorProfile> = {};
   try {
     savedProfiles = await loadPublishedProfiles();
@@ -257,13 +270,15 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
   const creatorSource = live ? allRanked.find((validator) => validator.account_id === CREATOR_POOL_ID && !validator.is_slashed) : undefined;
   // Banded against the same healthy-pool population as the deck, so the creator
   // card can never claim a different band than a pool of the same size.
-  const creatorBandPosition = creatorSource
-    ? healthyPools.filter((pool) => byStakeDescending(pool, creatorSource) < 0).length
-    : 0;
+  const creatorStakeAbove = creatorSource
+    ? healthyPools
+      .filter((pool) => byStakeDescending(pool, creatorSource) < 0)
+      .reduce((sum, pool) => sum + BigInt(pool.stake), 0n)
+    : 0n;
   const creatorValidator = creatorSource ? toProfile(
     creatorSource,
     rankByAccountId.get(creatorSource.account_id) ?? 0,
-    bandForPosition(creatorBandPosition, healthyPools.length),
+    bandForStakeShare(creatorStakeAbove, eligibleTotal),
     networkTotal,
     undefined,
     savedProfiles[creatorSource.account_id],
