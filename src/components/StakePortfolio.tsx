@@ -11,6 +11,7 @@ import {
   readStakingPoolAccount,
   type StakingPortfolio,
   type StakingPosition,
+  type UnstakePlan,
 } from '@/lib/stakingPortfolio';
 import type { ValidatorProfile } from '@/types';
 
@@ -83,6 +84,8 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
     setPendingKey(`${position.poolId}:unstake`);
     let operationId: string | undefined;
     let locallyRecorded = true;
+    let methodName: UnstakePlan['methodName'];
+    let outcomes: unknown[];
     try {
       const fresh = await readStakingPoolAccount(position.poolId, signedAccountId);
       if (BigInt(fresh.unstakedBalanceYocto) > 0n) {
@@ -91,6 +94,7 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
           : 'This pool already has an unbonding balance. Wait and withdraw it before starting another unstake, so its timer is not extended.');
       }
       const plan = buildUnstakePlan(fresh, amountNear, unstakeAll);
+      methodName = plan.methodName;
       const operation = beginOperation({
         kind: intent === 'rebalance' ? 'rebalance-unstake' : 'unstake',
         signerId: signedAccountId,
@@ -100,27 +104,31 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
       });
       operationId = operation.operation.operationId;
       locallyRecorded = operation.persisted;
-      const outcomes = await signAndSendTransactions({
+      outcomes = await signAndSendTransactions({
         signerId: signedAccountId,
         transactions: [{
           receiverId: position.poolId,
           actions: [Actions.functionCall(plan.methodName, plan.args, GAS_PER_STAKE_MANAGEMENT, '0')],
         }],
       });
-      recordSubmittedOperation(operationId, [{ receiverId: position.poolId, methodName: plan.methodName }], outcomes);
-      setManager(undefined);
-      const successNotice = intent === 'rebalance'
-        ? 'Rebalance started. This stake is entering the four-epoch unbonding stage; withdraw it when ready, then open your shortlist mix.'
-        : 'Unstake submitted. The balance must finish its four-epoch unbonding stage before withdrawal.';
-      setNotice(`${successNotice}${locallyRecorded ? '' : ' This browser could not save a local receipt; refresh to verify the on-chain state.'}`);
-      await loadPortfolio();
     } catch (actionError) {
       if (operationId) markOperationUnknown(operationId, actionError);
       setError(`${actionError instanceof Error ? actionError.message : 'The wallet did not complete the unstake request.'} The pool will be checked again before any retry.`);
       void loadPortfolio();
-    } finally {
       setPendingKey('');
+      return;
     }
+
+    // Submitted. Refreshing the portfolio below must not be able to report this
+    // as a failed unstake.
+    recordSubmittedOperation(operationId, [{ receiverId: position.poolId, methodName }], outcomes);
+    setManager(undefined);
+    const successNotice = intent === 'rebalance'
+      ? 'Rebalance started. This stake is entering the four-epoch unbonding stage; withdraw it when ready, then open your shortlist mix.'
+      : 'Unstake submitted. The balance must finish its four-epoch unbonding stage before withdrawal.';
+    setNotice(`${successNotice}${locallyRecorded ? '' : ' This browser could not save a local receipt; refresh to verify the on-chain state.'}`);
+    await loadPortfolio();
+    setPendingKey('');
   };
 
   const withdraw = async (requestedPositions: StakingPosition[]) => {
@@ -133,10 +141,13 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
     setPendingKey('withdraw');
     let operationId: string | undefined;
     let locallyRecorded = true;
+    let withdrawnFrom: StakingPosition[];
+    let outcomes: unknown[];
     try {
       const freshResults = await Promise.all(requestedPositions.map((position) => readStakingPoolAccount(position.poolId, signedAccountId)));
       const eligible = freshResults.filter((position) => position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n);
       if (eligible.length === 0) throw new Error('No requested pool currently has a withdrawable balance.');
+      withdrawnFrom = eligible;
 
       const operation = beginOperation({
         kind: 'withdraw',
@@ -147,23 +158,25 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
       operationId = operation.operation.operationId;
       locallyRecorded = operation.persisted;
 
-      const outcomes = await signAndSendTransactions({
+      outcomes = await signAndSendTransactions({
         signerId: signedAccountId,
         transactions: eligible.map((position) => ({
           receiverId: position.poolId,
           actions: [Actions.functionCall('withdraw_all', {}, GAS_PER_STAKE_MANAGEMENT, '0')],
         })),
       });
-      recordSubmittedOperation(operationId, eligible.map((position) => ({ receiverId: position.poolId, methodName: 'withdraw_all' })), outcomes);
-      setNotice(`Withdrawal submitted from ${eligible.length} pool${eligible.length === 1 ? '' : 's'}. The returned NEAR will appear in your wallet after the transactions finalize.${locallyRecorded ? '' : ' This browser could not save a local receipt; refresh to verify the on-chain state.'}`);
-      await loadPortfolio();
     } catch (actionError) {
       if (operationId) markOperationUnknown(operationId, actionError);
       setError(`${actionError instanceof Error ? actionError.message : 'The wallet did not complete the withdrawal request.'} Current pool balances will be checked before any retry.`);
       void loadPortfolio();
-    } finally {
       setPendingKey('');
+      return;
     }
+
+    recordSubmittedOperation(operationId, withdrawnFrom.map((position) => ({ receiverId: position.poolId, methodName: 'withdraw_all' })), outcomes);
+    setNotice(`Withdrawal submitted from ${withdrawnFrom.length} pool${withdrawnFrom.length === 1 ? '' : 's'}. The returned NEAR will appear in your wallet after the transactions finalize.${locallyRecorded ? '' : ' This browser could not save a local receipt; refresh to verify the on-chain state.'}`);
+    await loadPortfolio();
+    setPendingKey('');
   };
 
   return (

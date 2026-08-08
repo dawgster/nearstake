@@ -1,0 +1,84 @@
+import type { DiscoveryView, ValidatorProfile } from '@/types';
+
+const SESSION_STORAGE_KEY = 'poolside:discovery-session:v1';
+/**
+ * Long enough to survive a wallet redirect, a browser restart, or coming back
+ * after lunch; short enough that a shortlist never outlives the epoch data it
+ * was built from by more than half a day.
+ */
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+export interface DiscoverySession {
+  version: 1;
+  likedIds: string[];
+  currentIndex: number;
+  passed: number;
+  view: DiscoveryView;
+  deckOrder: string[];
+  epochStartHeight: number;
+  savedAt: string;
+}
+
+const VIEWS: DiscoveryView[] = ['discover', 'plan', 'portfolio', 'control'];
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+export function readSession(now = Date.now()): DiscoverySession | undefined {
+  if (typeof localStorage === 'undefined') return undefined;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY) || 'null') as unknown;
+    if (!parsed || typeof parsed !== 'object') return undefined;
+    const session = parsed as DiscoverySession;
+    if (session.version !== 1) return undefined;
+    if (!isStringArray(session.likedIds) || !isStringArray(session.deckOrder)) return undefined;
+    if (!VIEWS.includes(session.view)) return undefined;
+    if (!Number.isInteger(session.currentIndex) || session.currentIndex < 0) return undefined;
+    if (now - new Date(session.savedAt).getTime() > SESSION_TTL_MS) return undefined;
+    return session;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeSession(session: Omit<DiscoverySession, 'version' | 'savedAt'>) {
+  if (typeof localStorage === 'undefined') return false;
+  try {
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+      ...session,
+      version: 1,
+      savedAt: new Date().toISOString(),
+    } satisfies DiscoverySession));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSession() {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // A storage that refuses removal will refuse writes too; the TTL still applies.
+  }
+}
+
+/**
+ * Restores the deck to the order the session was swiped in, so a saved
+ * `currentIndex` still points at the card the user was actually looking at.
+ * Validators that have since left the set are dropped; new ones are appended,
+ * which keeps a restored session usable across an epoch boundary.
+ */
+export function restoreDeckOrder(validators: ValidatorProfile[], deckOrder: string[]): ValidatorProfile[] {
+  if (!deckOrder.length) return validators;
+  const byAccountId = new Map(validators.map((validator) => [validator.accountId, validator]));
+  const restored = deckOrder.flatMap((accountId) => {
+    const validator = byAccountId.get(accountId);
+    if (!validator) return [];
+    byAccountId.delete(accountId);
+    return [validator];
+  });
+  return [...restored, ...byAccountId.values()];
+}

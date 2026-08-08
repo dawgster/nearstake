@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BadgeCheck, Camera, LoaderCircle, Plus, ShieldCheck, Trash2, Video, X } from 'lucide-react';
 import { verifyNep413Signature } from 'near-kit';
 import { useNearWallet } from 'near-connect-hooks';
-import { profileServiceConfigured, publishValidatorProfile, requestProfileNonce } from '@/lib/profileRepository';
+import { useDialog } from '@/hooks/useDialog';
+import { loadPublishedProfiles, profileServiceConfigured, publishValidatorProfile, requestProfileNonce } from '@/lib/profileRepository';
 import { getPoolOwner, readOnlyNear } from '@/lib/validators';
 import type { ProfileMedia, SavedValidatorProfile } from '@/types';
 
@@ -20,48 +21,60 @@ const initialFields = {
   funFact: '',
 };
 
+// Rows carry a stable id so switching a row between Photo and Video does not
+// change its React key, remount the field and drop the user's focus mid-entry.
+interface MediaRow extends ProfileMedia {
+  id: number;
+}
+
+let mediaRowId = 0;
+const newMediaRow = (media: ProfileMedia = { kind: 'image', url: '' }): MediaRow => {
+  mediaRowId += 1;
+  return { ...media, id: mediaRowId };
+};
+
 export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
   const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
   const [poolId, setPoolId] = useState('');
   const [ownerId, setOwnerId] = useState('');
   const [fields, setFields] = useState(initialFields);
-  const [media, setMedia] = useState<ProfileMedia[]>([{ kind: 'image', url: '' }]);
+  const [media, setMedia] = useState<MediaRow[]>(() => [newMediaRow()]);
   const [checking, setChecking] = useState(false);
   const [signing, setSigning] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const [loadedExisting, setLoadedExisting] = useState(false);
   const durableProfiles = profileServiceConfigured();
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-    const previousOverflow = document.body.style.overflow;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', handleKeyDown);
-    window.requestAnimationFrame(() => closeButtonRef.current?.focus());
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-      previouslyFocused?.focus();
-    };
-  }, [onClose, open]);
+  const { containerRef, initialFocusRef } = useDialog<HTMLElement>({ open, onClose });
 
   const checkOwnership = async () => {
     setChecking(true);
     setError('');
     setSaved(false);
+    setLoadedExisting(false);
     try {
       const normalized = poolId.trim().toLowerCase();
       if (!normalized.includes('.')) throw new Error('Enter a complete pool account, such as your-pool.poolv1.near.');
       const owner = await getPoolOwner(normalized);
       setPoolId(normalized);
       setOwnerId(owner);
+
+      // Pre-fill from the published profile so an update is an edit rather than
+      // retyping everything, including up to six media URLs.
+      const existing = await loadPublishedProfiles().then((profiles) => profiles[normalized]).catch(() => undefined);
+      if (existing) {
+        setFields({
+          title: existing.title || initialFields.title,
+          tagline: existing.tagline || initialFields.tagline,
+          bio: existing.bio,
+          funFact: existing.funFact,
+        });
+        const existingMedia = existing.media?.length
+          ? existing.media
+          : existing.mediaUrl ? [{ url: existing.mediaUrl, kind: existing.mediaKind }] : [];
+        setMedia(existingMedia.length ? existingMedia.map((item) => newMediaRow(item)) : [newMediaRow()]);
+        setLoadedExisting(true);
+      }
     } catch (ownershipError) {
       setOwnerId('');
       setError(ownershipError instanceof Error ? ownershipError.message : 'Could not read this pool contract.');
@@ -80,7 +93,9 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
       setError(`This pool is owned by ${ownerId}. Connect that account to edit its profile.`);
       return;
     }
-    const profileMedia = media.filter((item) => item.url.trim()).map((item) => ({ ...item, url: item.url.trim() }));
+    const profileMedia: ProfileMedia[] = media
+      .filter((item) => item.url.trim())
+      .map((item) => ({ kind: item.kind, url: item.url.trim() }));
     if (profileMedia.some((item) => !/^https:\/\//i.test(item.url))) {
       setError('Every media URL must use HTTPS.');
       return;
@@ -132,8 +147,8 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
     <AnimatePresence>
       {open && (
         <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
-          <motion.section className="owner-studio" initial={{ opacity: 0, y: 35, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 25, scale: .98 }} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="studio-title">
-            <button ref={closeButtonRef} className="modal-close" type="button" onClick={onClose} aria-label="Close owner studio"><X /></button>
+          <motion.section ref={containerRef} className="owner-studio" initial={{ opacity: 0, y: 35, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 25, scale: .98 }} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="studio-title">
+            <button ref={initialFocusRef} className="modal-close" type="button" onClick={onClose} aria-label="Close owner studio"><X /></button>
             <div className="studio-intro">
               <p className="kicker">For validator owners</p>
               <h2 id="studio-title">Make your pool<br />impossible to forget.</h2>
@@ -152,6 +167,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
               <label>Staking pool account<div className="inline-field"><input value={poolId} onChange={(event) => { setPoolId(event.target.value); setOwnerId(''); }} placeholder="your-pool.poolv1.near" /><button type="button" onClick={() => void checkOwnership()} disabled={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button></div></label>
 
               {ownerId && <div className="owner-result"><BadgeCheck size={18} /><span>On-chain owner<strong>{ownerId}</strong></span></div>}
+              {loadedExisting && <p className="studio-loaded">Loaded this pool’s published profile. Edit anything below, then sign again to replace it.</p>}
 
               <div className="two-fields">
                 <label>Profile headline<input value={fields.title} onChange={(event) => setFields({ ...fields, title: event.target.value })} maxLength={54} /></label>
@@ -162,11 +178,11 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
 
               <div className="gallery-heading">
                 <div><span>Profile gallery</span><small>Up to 6 swipeable photos or videos</small></div>
-                {media.length < 6 && <button type="button" onClick={() => setMedia((items) => [...items, { kind: 'image', url: '' }])}><Plus size={14} /> Add media</button>}
+                {media.length < 6 && <button type="button" onClick={() => setMedia((items) => [...items, newMediaRow()])}><Plus size={14} /> Add media</button>}
               </div>
               <div className="media-list">
                 {media.map((item, index) => (
-                  <div className="media-field" key={`${index}-${item.kind}`}>
+                  <div className="media-field" key={item.id}>
                     <div className="media-kind">
                       <button className={item.kind === 'image' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'image' } : entry))}><Camera size={15} /> Photo</button>
                       <button className={item.kind === 'video' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'video' } : entry))}><Video size={15} /> Video</button>

@@ -1,15 +1,17 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Variants } from 'motion/react';
 import { Activity, ArrowRight, BadgeCheck, Heart, Landmark, LoaderCircle, RotateCcw, ShieldCheck, ShieldHalf, Shuffle, Sparkles, X } from 'lucide-react';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
 import { CREATOR_SHORTLIST_LIMIT } from '@/config';
+import { pathForView, viewFromPath } from '@/lib/navigation';
+import { clearSession, readSession, restoreDeckOrder, writeSession } from '@/lib/session';
 import { addToShortlist, shortlistLimit } from '@/lib/shortlist';
-import { fetchValidatorFeed, getPoolMetadata } from '@/lib/validators';
+import { fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
 import { updateCurrentEpochValidator } from '@/lib/validatorHistory';
-import type { SavedValidatorProfile, ValidatorFeed } from '@/types';
+import type { DiscoveryView, SavedValidatorProfile, ValidatorFeed, ValidatorProfile } from '@/types';
 
-type View = 'discover' | 'plan' | 'portfolio' | 'control';
 type SwipeDirection = 'left' | 'right';
 
 const deckCardVariants: Variants = {
@@ -28,17 +30,21 @@ const OwnerStudio = lazy(() => import('@/components/OwnerStudio').then((module) 
 const StakePortfolio = lazy(() => import('@/components/StakePortfolio').then((module) => ({ default: module.StakePortfolio })));
 
 const Home = () => {
+  const restored = useRef(readSession()).current;
   const [feed, setFeed] = useState<ValidatorFeed>();
   const [loadingError, setLoadingError] = useState('');
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [likedIds, setLikedIds] = useState<string[]>([]);
-  const [passed, setPassed] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(restored?.currentIndex ?? 0);
+  const [likedIds, setLikedIds] = useState<string[]>(restored?.likedIds ?? []);
+  const [passed, setPassed] = useState(restored?.passed ?? 0);
   const [swipeDirection, setSwipeDirection] = useState<SwipeDirection>('left');
-  const [view, setView] = useState<View>('discover');
+  const [view, setView] = useState<DiscoveryView>(() => (
+    typeof window === 'undefined' ? 'discover' : viewFromPath(window.location.pathname)
+  ));
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioInitialized, setStudioInitialized] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<string>();
   const [profileInitialized, setProfileInitialized] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
 
   const closeStudio = useCallback(() => setStudioOpen(false), []);
   const closeProfile = useCallback(() => setSelectedProfile(undefined), []);
@@ -51,73 +57,122 @@ const Home = () => {
     setSelectedProfile(accountId);
   }, []);
 
-  const loadFeed = useCallback(async () => {
+  const loadFeed = useCallback(async (reuseDeckOrder?: string[]) => {
     setLoadingError('');
     try {
-      setFeed(await fetchValidatorFeed());
+      const nextFeed = await fetchValidatorFeed();
+      setFeed(reuseDeckOrder?.length
+        ? { ...nextFeed, validators: restoreDeckOrder(nextFeed.validators, reuseDeckOrder) }
+        : nextFeed);
     } catch (error) {
       setLoadingError(error instanceof Error ? error.message : 'Could not load the validator set.');
     }
   }, []);
 
-  useEffect(() => { void loadFeed(); }, [loadFeed]);
+  useEffect(() => { void loadFeed(restored?.deckOrder); }, [loadFeed, restored]);
 
   const validators = useMemo(() => feed?.validators ?? [], [feed]);
   const activeShortlistLimit = shortlistLimit(likedIds);
   const shortlistComplete = likedIds.length >= activeShortlistLimit;
   const currentValidator = shortlistComplete ? undefined : validators[currentIndex];
+  const nextValidator = shortlistComplete ? undefined : validators[currentIndex + 1];
+
+  const validatorsById = useMemo(() => {
+    const map = new Map(validators.map((validator) => [validator.accountId, validator]));
+    if (feed?.creatorValidator) map.set(feed.creatorValidator.accountId, feed.creatorValidator);
+    return map;
+  }, [feed?.creatorValidator, validators]);
+
   const matchedValidators = useMemo(
-    () => {
-      const validatorsById = new Map(validators.map((validator) => [validator.accountId, validator]));
-      if (feed?.creatorValidator) validatorsById.set(feed.creatorValidator.accountId, feed.creatorValidator);
-      return likedIds.flatMap((accountId) => {
-        const validator = validatorsById.get(accountId);
-        return validator ? [validator] : [];
-      });
-    },
-    [feed?.creatorValidator, likedIds, validators],
+    () => likedIds.flatMap((accountId) => {
+      const validator = validatorsById.get(accountId);
+      return validator ? [validator] : [];
+    }),
+    [likedIds, validatorsById],
   );
+
+  // Survives a reload and, more importantly, a redirect wallet round trip.
+  useEffect(() => {
+    if (!feed) return;
+    writeSession({
+      likedIds,
+      currentIndex,
+      passed,
+      view,
+      deckOrder: validators.map((validator) => validator.accountId),
+      epochStartHeight: feed.epochStartHeight,
+    });
+  }, [currentIndex, feed, likedIds, passed, validators, view]);
+
+  // Keep the URL and the Back button in step with the view.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    if (viewFromPath(window.location.pathname) !== view) {
+      window.history.pushState({ view }, '', pathForView(view));
+    }
+    const onPopState = () => setView(viewFromPath(window.location.pathname));
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [view]);
 
   const addValidatorToShortlist = useCallback((accountId: string) => {
     setLikedIds((ids) => addToShortlist(ids, accountId));
   }, []);
 
+  // Loads the visible card and the one behind it, so the fee is already there
+  // by the time the next card is the one being decided on.
   useEffect(() => {
-    if (!currentValidator || currentValidator.ownerId) return;
-    let cancelled = false;
-    void getPoolMetadata(currentValidator.accountId).then((metadata) => {
-      if (cancelled) return;
-      setFeed((current) => current ? {
-        ...current,
-        validators: current.validators.map((validator) => {
-          if (validator.accountId !== currentValidator.accountId) return validator;
-          const updated = { ...validator, ...metadata };
-          updateCurrentEpochValidator(updated, current.epochStartHeight);
-          return updated;
-        }),
-      } : current);
-    }).catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [currentValidator]);
+    const pending = [currentValidator, nextValidator].filter(
+      (validator): validator is ValidatorProfile => Boolean(validator) && !validator?.ownerId,
+    );
+    if (!pending.length) return undefined;
 
-  const swipe = useCallback((direction: 'left' | 'right') => {
+    let cancelled = false;
+    pending.forEach((target) => {
+      void getPoolMetadata(target.accountId).then((metadata) => {
+        if (cancelled) return;
+        setFeed((current) => current ? {
+          ...current,
+          validators: current.validators.map((validator) => {
+            if (validator.accountId !== target.accountId) return validator;
+            const updated = { ...validator, ...metadata };
+            updateCurrentEpochValidator(updated, current.epochStartHeight);
+            return updated;
+          }),
+        } : current);
+      }).catch(() => undefined);
+    });
+    return () => { cancelled = true; };
+  }, [currentValidator, nextValidator]);
+
+  const swipe = useCallback((direction: SwipeDirection) => {
     if (!currentValidator) return;
     setSwipeDirection(direction);
     if (direction === 'right') {
-      setLikedIds((ids) => addToShortlist(ids, currentValidator.accountId));
+      setLikedIds((ids) => {
+        const next = addToShortlist(ids, currentValidator.accountId);
+        setAnnouncement(next.length > ids.length
+          ? `Shortlisted ${currentValidator.accountId}. ${next.length} of ${shortlistLimit(next)} matches.`
+          : `Shortlist is full at ${ids.length}. ${currentValidator.accountId} was not added.`);
+        return next;
+      });
     } else {
       setPassed((count) => count + 1);
+      setAnnouncement(`Passed on ${currentValidator.accountId}.`);
     }
     setCurrentIndex((index) => index + 1);
   }, [currentValidator]);
 
   const removeFromShortlist = useCallback((accountId: string) => {
     setLikedIds((ids) => ids.filter((id) => id !== accountId));
+    setAnnouncement(`Removed ${accountId} from the shortlist.`);
   }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (studioOpen || selectedProfile || view !== 'discover' || !currentValidator) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (event.key === 'ArrowLeft') swipe('left');
       if (event.key === 'ArrowRight') swipe('right');
     };
@@ -125,14 +180,19 @@ const Home = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [currentValidator, selectedProfile, studioOpen, swipe, view]);
 
-  const restart = () => {
+  // A genuinely new lap: the deck is dealt again in a different order, which is
+  // what the copy has always promised.
+  const restart = useCallback(() => {
+    setFeed((current) => current ? { ...current, validators: reshuffleValidatorDeck(current.validators) } : current);
     setCurrentIndex(0);
     setLikedIds([]);
     setPassed(0);
     setView('discover');
-  };
+    setAnnouncement('Deck reshuffled. Starting a new lap.');
+    clearSession();
+  }, []);
 
-  const ownerProfileSaved = (profile: SavedValidatorProfile) => {
+  const ownerProfileSaved = useCallback((profile: SavedValidatorProfile) => {
     setFeed((current) => current ? {
       ...current,
       validators: current.validators.map((validator) => validator.accountId === profile.poolId ? {
@@ -148,14 +208,38 @@ const Home = () => {
         profilePublication: profile.publication,
       } : validator),
     } : current);
-  };
+  }, []);
+
+  const studio = studioInitialized && (
+    <Suspense fallback={null}>
+      <ErrorBoundary label="The owner studio">
+        <OwnerStudio open={studioOpen} onClose={closeStudio} onSaved={ownerProfileSaved} />
+      </ErrorBoundary>
+    </Suspense>
+  );
+
+  const topBar = (
+    <TopBar onOpenStudio={openStudio} onOpenPortfolio={() => setView('portfolio')} onOpenControl={() => setView('control')} />
+  );
 
   if (view === 'plan' && matchedValidators.length > 0) {
     return (
       <div className="app-shell">
-        <TopBar onOpenStudio={openStudio} onOpenPortfolio={() => setView('portfolio')} onOpenControl={() => setView('control')} />
-        <Suspense fallback={<RouteLoading label="Opening your allocation builder" />}><AllocationBuilder validators={matchedValidators} creatorValidator={feed?.creatorValidator} maxValidators={CREATOR_SHORTLIST_LIMIT} onAddValidator={addValidatorToShortlist} onBack={() => setView('discover')} onStartOver={restart} /></Suspense>
-        {studioInitialized && <Suspense fallback={null}><OwnerStudio open={studioOpen} onClose={closeStudio} onSaved={ownerProfileSaved} /></Suspense>}
+        {topBar}
+        <Suspense fallback={<RouteLoading label="Opening your allocation builder" />}>
+          <ErrorBoundary label="The allocation builder" onReset={() => setView('discover')}>
+            <AllocationBuilder
+              validators={matchedValidators}
+              creatorValidator={feed?.creatorValidator}
+              maxValidators={CREATOR_SHORTLIST_LIMIT}
+              onAddValidator={addValidatorToShortlist}
+              onRemoveValidator={removeFromShortlist}
+              onBack={() => setView('discover')}
+              onStartOver={restart}
+            />
+          </ErrorBoundary>
+        </Suspense>
+        {studio}
       </div>
     );
   }
@@ -163,9 +247,13 @@ const Home = () => {
   if (view === 'portfolio') {
     return (
       <div className="app-shell">
-        <TopBar onOpenStudio={openStudio} onOpenPortfolio={() => setView('portfolio')} onOpenControl={() => setView('control')} />
-        <Suspense fallback={<RouteLoading label="Reading your staking portfolio" />}><StakePortfolio shortlist={matchedValidators} shortlistTarget={activeShortlistLimit} onBack={() => setView('discover')} onBuildMix={() => setView(matchedValidators.length ? 'plan' : 'discover')} /></Suspense>
-        {studioInitialized && <Suspense fallback={null}><OwnerStudio open={studioOpen} onClose={closeStudio} onSaved={ownerProfileSaved} /></Suspense>}
+        {topBar}
+        <Suspense fallback={<RouteLoading label="Reading your staking portfolio" />}>
+          <ErrorBoundary label="Your staking portfolio" onReset={() => setView('discover')}>
+            <StakePortfolio shortlist={matchedValidators} shortlistTarget={activeShortlistLimit} onBack={() => setView('discover')} onBuildMix={() => setView(matchedValidators.length ? 'plan' : 'discover')} />
+          </ErrorBoundary>
+        </Suspense>
+        {studio}
       </div>
     );
   }
@@ -173,16 +261,22 @@ const Home = () => {
   if (view === 'control') {
     return (
       <div className="app-shell">
-        <TopBar onOpenStudio={openStudio} onOpenPortfolio={() => setView('portfolio')} onOpenControl={() => setView('control')} />
-        <Suspense fallback={<RouteLoading label="Reconciling the control room" />}><ControlRoom shortlist={matchedValidators} onBack={() => setView('discover')} onOpenPortfolio={() => setView('portfolio')} onBuildMix={() => setView(matchedValidators.length ? 'plan' : 'discover')} /></Suspense>
-        {studioInitialized && <Suspense fallback={null}><OwnerStudio open={studioOpen} onClose={closeStudio} onSaved={ownerProfileSaved} /></Suspense>}
+        {topBar}
+        <Suspense fallback={<RouteLoading label="Reconciling the control room" />}>
+          <ErrorBoundary label="The control room" onReset={() => setView('discover')}>
+            <ControlRoom shortlist={matchedValidators} onBack={() => setView('discover')} onOpenPortfolio={() => setView('portfolio')} onBuildMix={() => setView(matchedValidators.length ? 'plan' : 'discover')} />
+          </ErrorBoundary>
+        </Suspense>
+        {studio}
       </div>
     );
   }
 
   return (
     <div className="app-shell">
-      <TopBar onOpenStudio={openStudio} onOpenPortfolio={() => setView('portfolio')} onOpenControl={() => setView('control')} />
+      {topBar}
+
+      <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
 
       <main className="discover-layout">
         <section className="intro-column">
@@ -209,7 +303,7 @@ const Home = () => {
           <div className="chain-note"><ShieldCheck size={18} /><p>Stats come from NEAR mainnet via <strong>NEAR Kit</strong>. Poolside never holds funds.</p></div>
         </section>
 
-        <section className="deck-column" aria-live="polite">
+        <section className="deck-column">
           <div className="deck-heading">
             <div><Shuffle size={16} /><span>{validators.length ? `${likedIds.length} of ${activeShortlistLimit} matches · ${currentIndex} seen` : 'Randomizing stake bands'}</span></div>
             <div className="progress-track"><span style={{ transform: `scaleX(${Math.min(1, likedIds.length / activeShortlistLimit)})` }} /></div>
@@ -227,7 +321,7 @@ const Home = () => {
           <AnimatePresence mode="wait" initial={false} custom={swipeDirection}>
             {currentValidator && (
               <motion.div key={currentValidator.accountId} custom={swipeDirection} variants={deckCardVariants} initial={false} animate="active" exit="exit" transition={{ duration: .24 }}>
-                <SwipeCard validator={currentValidator} nextValidator={validators[currentIndex + 1]} onSwipe={swipe} onOpenProfile={() => openProfile(currentValidator.accountId)} />
+                <SwipeCard validator={currentValidator} nextValidator={nextValidator} onSwipe={swipe} onOpenProfile={() => openProfile(currentValidator.accountId)} />
               </motion.div>
             )}
           </AnimatePresence>
@@ -297,17 +391,19 @@ const Home = () => {
         </aside>
       </main>
 
-      {studioInitialized && <Suspense fallback={null}><OwnerStudio open={studioOpen} onClose={closeStudio} onSaved={ownerProfileSaved} /></Suspense>}
+      {studio}
       {profileInitialized && (
         <Suspense fallback={null}>
-          <FullProfile
-            validator={validators.find((validator) => validator.accountId === selectedProfile)}
-            onClose={closeProfile}
-            onDecision={(direction) => {
-              setSelectedProfile(undefined);
-              swipe(direction);
-            }}
-          />
+          <ErrorBoundary label="The full profile" onReset={closeProfile}>
+            <FullProfile
+              validator={selectedProfile ? validatorsById.get(selectedProfile) : undefined}
+              onClose={closeProfile}
+              onDecision={(direction) => {
+                setSelectedProfile(undefined);
+                swipe(direction);
+              }}
+            />
+          </ErrorBoundary>
         </Suspense>
       )}
     </div>

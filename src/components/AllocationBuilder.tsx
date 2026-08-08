@@ -19,7 +19,7 @@ import {
 } from '@/lib/metapool';
 import { beginOperation, markOperationUnknown, recordSubmittedOperation, transactionHash } from '@/lib/operations';
 import { compareDistributionConcentration, diversificationImpact, savePortfolioTarget } from '@/lib/portfolioTargets';
-import { getPoolMetadata } from '@/lib/validators';
+import { verifyPoolCompatibility } from '@/lib/validators';
 import type { ValidatorProfile } from '@/types';
 
 interface AllocationBuilderProps {
@@ -27,6 +27,7 @@ interface AllocationBuilderProps {
   creatorValidator?: ValidatorProfile;
   maxValidators: number;
   onAddValidator: (accountId: string) => void;
+  onRemoveValidator: (accountId: string) => void;
   onBack: () => void;
   onStartOver: () => void;
 }
@@ -45,7 +46,7 @@ function voteArguments(action: MetaPoolVoteAction) {
     : { ...common, voting_power: action.targetVotingPower };
 }
 
-export function AllocationBuilder({ validators, creatorValidator, maxValidators, onAddValidator, onBack, onStartOver }: AllocationBuilderProps) {
+export function AllocationBuilder({ validators, creatorValidator, maxValidators, onAddValidator, onRemoveValidator, onBack, onStartOver }: AllocationBuilderProps) {
   const { signedAccountId, signIn, getBalance, signAndSendTransactions } = useNearWallet();
   const [mode, setMode] = useState<DistributionMode>('direct');
   const [totalNear, setTotalNear] = useState('100');
@@ -69,6 +70,12 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
     void getBalance(signedAccountId).then(setAvailableBalance).catch(() => setAvailableBalance(undefined));
   }, [getBalance, signedAccountId]);
 
+  // Read through a ref rather than a dependency: adding the creator pool changes
+  // the `validators` prop identity, and re-running this effect would overwrite
+  // whatever voting power the user had already typed.
+  const selectedIdsRef = useRef<string[]>([]);
+  selectedIdsRef.current = Object.keys(weights);
+
   useEffect(() => {
     if (mode !== 'metapool' || !signedAccountId) {
       setMetaState(undefined);
@@ -84,8 +91,8 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
       .then((nextState) => {
         if (cancelled) return;
         setMetaState(nextState);
-        const selectedExisting = validators.reduce(
-          (sum, validator) => sum + BigInt(nextState.validatorVotes[validator.accountId] ?? '0'),
+        const selectedExisting = selectedIdsRef.current.reduce(
+          (sum, accountId) => sum + BigInt(nextState.validatorVotes[accountId] ?? '0'),
           0n,
         );
         setTotalVotingPower(formatVotingPower(BigInt(nextState.availableVotingPower) + selectedExisting, 4));
@@ -97,7 +104,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
         if (!cancelled) setMetaStateLoading(false);
       });
     return () => { cancelled = true; };
-  }, [mode, signedAccountId, validators]);
+  }, [mode, signedAccountId]);
 
   const directPlan = useMemo(() => {
     try {
@@ -152,6 +159,9 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
   const removeValidator = (validatorId: string) => {
     const nextIds = Object.keys(weights).filter((id) => id !== validatorId);
     setWeights(evenWeights(nextIds));
+    // Also drop it from the shortlist itself, or leaving and re-entering the
+    // builder re-seeds the weights from a list that still contains it.
+    onRemoveValidator(validatorId);
     if (mode === 'metapool' && metaState) {
       const nextCapacity = BigInt(metaState.availableVotingPower) + nextIds.reduce(
         (sum, id) => sum + BigInt(metaState.validatorVotes[id] ?? '0'),
@@ -187,7 +197,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
     if (!creatorValidator || validators.some((validator) => validator.accountId === creatorValidator.accountId) || Object.keys(weights).length >= maxValidators) return;
     setCreatorSuggestionStatus('checking');
     try {
-      await getPoolMetadata(creatorValidator.accountId);
+      await verifyPoolCompatibility(creatorValidator.accountId);
       setWeights((current) => addAllocationWeight(current, creatorValidator.accountId));
       onAddValidator(creatorValidator.accountId);
       setCreatorSuggestionStatus('idle');
@@ -206,8 +216,11 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
 
     setPending(true);
     let operationId: string | undefined;
+    let outcomes: unknown[];
     try {
-      await Promise.all(directPlan.allocations.map((allocation) => getPoolMetadata(allocation.validatorId)));
+      // Deliberately uncached: compatibility is re-checked against the network
+      // immediately before the wallet opens.
+      await Promise.all(directPlan.allocations.map((allocation) => verifyPoolCompatibility(allocation.validatorId)));
       const intent = beginOperation({
         kind: 'direct-stake',
         signerId: signedAccountId,
@@ -215,28 +228,35 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
         details: { asset: 'NEAR', totalNear, allocations: directPlan.allocations },
       });
       operationId = intent.operation.operationId;
-      const outcomes = await signAndSendTransactions({
+      outcomes = await signAndSendTransactions({
         signerId: signedAccountId,
         transactions: directPlan.allocations.map((allocation) => ({
           receiverId: allocation.validatorId,
           actions: [Actions.functionCall('deposit_and_stake', {}, GAS_PER_STAKE, allocation.amountYocto)],
         })),
       });
-      const nextReceipts = directPlan.allocations.map((allocation, index) => ({
-        validatorId: allocation.validatorId,
-        hash: transactionHash(outcomes[index]),
-        methodName: 'deposit_and_stake',
-      }));
-      setReceipts(nextReceipts);
-      recordSubmittedOperation(operationId, directPlan.allocations.map((allocation) => ({ receiverId: allocation.validatorId, methodName: 'deposit_and_stake' })), outcomes);
-      savePortfolioTarget({ signerId: signedAccountId, mode: 'direct', weights, sourceOperationId: operationId });
-      void getBalance(signedAccountId).then(setAvailableBalance).catch(() => setAvailableBalance(undefined));
     } catch (stakeError) {
       if (operationId) markOperationUnknown(operationId, stakeError);
       setError(stakeError instanceof Error ? stakeError.message : 'The wallet did not complete the staking request.');
-    } finally {
       setPending(false);
+      return;
     }
+
+    // The wallet has responded. Bookkeeping past this point must never be
+    // reported as a wallet failure or downgrade a submitted operation.
+    setReceipts(directPlan.allocations.map((allocation, index) => ({
+      validatorId: allocation.validatorId,
+      hash: transactionHash(outcomes[index]),
+      methodName: 'deposit_and_stake',
+    })));
+    try {
+      recordSubmittedOperation(operationId, directPlan.allocations.map((allocation) => ({ receiverId: allocation.validatorId, methodName: 'deposit_and_stake' })), outcomes);
+      savePortfolioTarget({ signerId: signedAccountId, mode: 'direct', weights, sourceOperationId: operationId });
+    } catch (bookkeepingError) {
+      console.error('[poolside] could not record the submitted stake locally', bookkeepingError);
+    }
+    void getBalance(signedAccountId).then(setAvailableBalance).catch(() => setAvailableBalance(undefined));
+    setPending(false);
   };
 
   const distributeMetaPoolVotes = async () => {
@@ -249,12 +269,15 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
 
     setPending(true);
     let operationId: string | undefined;
+    let actions: MetaPoolVoteAction[];
+    let outcomes: unknown[];
     try {
       const freshState = await fetchMetaPoolVotingState(signedAccountId);
       const freshPlan = buildMetaPoolVotePlan(totalVotingPower, weights, freshState.validatorVotes, freshState.availableVotingPower);
       setMetaState(freshState);
       if (freshPlan.actions.length === 0) {
         setError('These Meta Pool vote positions already match your target mix.');
+        setPending(false);
         return;
       }
 
@@ -272,30 +295,36 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
         },
       });
       operationId = intent.operation.operationId;
+      actions = freshPlan.actions;
 
-      const outcomes = await signAndSendTransactions({
+      outcomes = await signAndSendTransactions({
         signerId: signedAccountId,
         transactions: freshPlan.actions.map((action) => ({
           receiverId: META_POOL_VOTE_CONTRACT,
           actions: [Actions.functionCall(action.methodName, voteArguments(action), GAS_PER_META_VOTE, '0')],
         })),
       });
-      const nextReceipts = freshPlan.actions.map((action, index) => ({
-        validatorId: action.validatorId,
-        hash: transactionHash(outcomes[index]),
-        methodName: action.methodName,
-      }));
-      setReceipts(nextReceipts);
-      recordSubmittedOperation(operationId, freshPlan.actions.map((action) => ({ receiverId: META_POOL_VOTE_CONTRACT, methodName: action.methodName })), outcomes);
-      savePortfolioTarget({ signerId: signedAccountId, mode: 'metapool', weights, sourceOperationId: operationId });
-      void fetchMetaPoolVotingState(signedAccountId).then(setMetaState).catch(() => undefined);
     } catch (voteError) {
       if (operationId) markOperationUnknown(operationId, voteError);
       setError(`${voteError instanceof Error ? voteError.message : 'The wallet did not complete the Meta Pool vote request.'} Your latest positions will be checked again before any retry.`);
       void fetchMetaPoolVotingState(signedAccountId).then(setMetaState).catch(() => undefined);
-    } finally {
       setPending(false);
+      return;
     }
+
+    setReceipts(actions.map((action, index) => ({
+      validatorId: action.validatorId,
+      hash: transactionHash(outcomes[index]),
+      methodName: action.methodName,
+    })));
+    try {
+      recordSubmittedOperation(operationId, actions.map((action) => ({ receiverId: META_POOL_VOTE_CONTRACT, methodName: action.methodName })), outcomes);
+      savePortfolioTarget({ signerId: signedAccountId, mode: 'metapool', weights, sourceOperationId: operationId });
+    } catch (bookkeepingError) {
+      console.error('[poolside] could not record the submitted vote locally', bookkeepingError);
+    }
+    void fetchMetaPoolVotingState(signedAccountId).then(setMetaState).catch(() => undefined);
+    setPending(false);
   };
 
   const selectMode = (nextMode: DistributionMode) => {

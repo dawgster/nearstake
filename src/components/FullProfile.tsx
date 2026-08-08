@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, BadgeCheck, Heart, Play, ShieldCheck, X } from 'lucide-react';
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
-import { formatYoctoNear } from '@/lib/allocation';
+import { useDialog } from '@/hooks/useDialog';
+import { compactStake } from '@/lib/allocation';
 import { getValidatorTrend } from '@/lib/validatorHistory';
 import type { ProfileMedia, ValidatorProfile } from '@/types';
 
@@ -16,16 +17,8 @@ interface DisplayMedia extends ProfileMedia {
   position?: number;
 }
 
-function compactStake(yocto: string) {
-  const whole = BigInt(yocto) / (10n ** 24n);
-  if (whole >= 1000000n) return `${(Number(whole / 10000n) / 100).toLocaleString()}M`;
-  if (whole >= 1000n) return `${(Number(whole / 10n) / 100).toLocaleString()}K`;
-  return formatYoctoNear(BigInt(yocto), 0);
-}
-
 export function FullProfile({ validator, onClose, onDecision }: FullProfileProps) {
   const [mediaIndex, setMediaIndex] = useState(0);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const media = useMemo<DisplayMedia[]>(() => {
     if (!validator) return [];
     if (validator.media?.length) return validator.media;
@@ -43,34 +36,31 @@ export function FullProfile({ validator, onClose, onDecision }: FullProfileProps
     setMediaIndex(0);
   }, [validator?.accountId]);
 
-  useEffect(() => {
-    if (!validator) return undefined;
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-    const previousOverflow = document.body.style.overflow;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-      if (event.key === 'ArrowLeft') setMediaIndex((index) => (index - 1 + media.length) % media.length);
-      if (event.key === 'ArrowRight') setMediaIndex((index) => (index + 1) % media.length);
-    };
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKeyDown);
-    window.requestAnimationFrame(() => closeButtonRef.current?.focus());
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-      previouslyFocused?.focus();
-    };
-  }, [media.length, onClose, validator]);
+  const onGalleryKey = useCallback((event: KeyboardEvent) => {
+    if (event.key === 'ArrowLeft') setMediaIndex((index) => (index - 1 + media.length) % media.length);
+    if (event.key === 'ArrowRight') setMediaIndex((index) => (index + 1) % media.length);
+  }, [media.length]);
+
+  const { containerRef, initialFocusRef } = useDialog<HTMLElement>({
+    open: Boolean(validator),
+    onClose,
+    onKeyDown: onGalleryKey,
+  });
 
   const activeMedia = media[mediaIndex];
-  const trend = validator ? getValidatorTrend(validator.accountId) : undefined;
+  // Reads and parses the whole epoch-history blob, so it must not run on every
+  // gallery step.
+  const trend = useMemo(
+    () => (validator ? getValidatorTrend(validator.accountId) : undefined),
+    [validator],
+  );
 
   return (
     <AnimatePresence>
       {validator && activeMedia && (
         <motion.div className="profile-modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
-          <motion.article className="full-profile" initial={{ opacity: 0, y: 28, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 18, scale: .98 }} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="full-profile-name">
-            <button ref={closeButtonRef} className="profile-close" type="button" onClick={onClose} aria-label="Close full profile"><X size={21} /></button>
+          <motion.article ref={containerRef} className="full-profile" initial={{ opacity: 0, y: 28, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 18, scale: .98 }} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="full-profile-name">
+            <button ref={initialFocusRef} className="profile-close" type="button" onClick={onClose} aria-label="Close full profile"><X size={21} /></button>
 
             <section className="profile-gallery">
               <div className="gallery-progress" aria-label={`Media ${mediaIndex + 1} of ${media.length}`}>

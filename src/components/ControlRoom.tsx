@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Actions, useNearWallet } from 'near-connect-hooks';
-import { Activity, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock3, ExternalLink, Gauge, LoaderCircle, RefreshCw, RotateCw, ShieldAlert, Target, Vote, Wallet } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock3, ExternalLink, Gauge, LoaderCircle, RefreshCw, RotateCw, ShieldAlert, Target, Vote, Wallet, X } from 'lucide-react';
 import { GAS_PER_META_VOTE, META_POOL_REFRESH_DEPOSIT, META_POOL_VOTE_CONTRACT } from '@/config';
 import { formatYoctoNear } from '@/lib/allocation';
-import { fetchMetaPoolVotingState, voteExpiryStatus, type MetaPoolVotingState } from '@/lib/metapool';
-import { beginOperation, listOperations, markOperationUnknown, reconcileOperations, recordSubmittedOperation, subscribeOperations, type OperationRecord, type OperationStatus } from '@/lib/operations';
+import { fetchMetaPoolVotingState, formatVotingPower, voteExpiryStatus, type MetaPoolVotingState } from '@/lib/metapool';
+import { beginOperation, dismissOperation, expireStaleOperations, listOperations, markOperationUnknown, reconcileOperations, recordSubmittedOperation, subscribeOperations, type OperationRecord, type OperationStatus } from '@/lib/operations';
 import { actualPortfolioImpact, calculatePortfolioDrift, diversificationImpact, getPortfolioTarget, subscribePortfolioTargets, type PortfolioTarget } from '@/lib/portfolioTargets';
 import { fetchStakingPortfolio, portfolioTotals, type StakingPortfolio } from '@/lib/stakingPortfolio';
 import type { ValidatorProfile } from '@/types';
@@ -40,6 +40,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
   const [operations, setOperations] = useState<OperationRecord[]>([]);
   const [portfolio, setPortfolio] = useState<StakingPortfolio>();
   const [target, setTarget] = useState<PortfolioTarget>();
+  const [voteTarget, setVoteTarget] = useState<PortfolioTarget>();
   const [metaState, setMetaState] = useState<MetaPoolVotingState>();
   const [loading, setLoading] = useState(false);
   const [reconciling, setReconciling] = useState(false);
@@ -50,6 +51,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
   const syncLocal = useCallback(() => {
     setOperations(listOperations(signedAccountId));
     setTarget(signedAccountId ? getPortfolioTarget(signedAccountId, 'direct') : undefined);
+    setVoteTarget(signedAccountId ? getPortfolioTarget(signedAccountId, 'metapool') : undefined);
   }, [signedAccountId]);
 
   const loadOnChain = useCallback(async () => {
@@ -74,6 +76,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
     if (!signedAccountId) return;
     setReconciling(true);
     try {
+      expireStaleOperations(signedAccountId);
       await reconcileOperations(signedAccountId);
       syncLocal();
       await loadOnChain();
@@ -90,20 +93,52 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
   }, [syncLocal]);
 
   useEffect(() => {
-    void loadOnChain();
-    if (signedAccountId && listOperations(signedAccountId).some((operation) => ['submitted', 'unknown'].includes(operation.status))) {
-      void reconcile();
+    if (!signedAccountId) {
+      void loadOnChain();
+      return;
     }
+    // reconcile() ends with its own loadOnChain(), so calling both here fetched
+    // the whole portfolio twice on every mount.
+    const needsReconciling = listOperations(signedAccountId).some(
+      (operation) => operation.status !== 'finalized' && operation.status !== 'failed',
+    );
+    if (needsReconciling) void reconcile();
+    else void loadOnChain();
   }, [loadOnChain, reconcile, signedAccountId]);
+
+  const dismiss = useCallback((operationId: string) => {
+    dismissOperation(operationId);
+    syncLocal();
+  }, [syncLocal]);
 
   const positions = useMemo(() => portfolio?.positions ?? [], [portfolio]);
   const totals = useMemo(() => portfolioTotals(positions), [positions]);
   const drift = useMemo(() => target ? calculatePortfolioDrift(positions, target) : [], [positions, target]);
   const actualImpact = useMemo(() => actualPortfolioImpact(positions), [positions]);
   const targetImpact = useMemo(() => target ? diversificationImpact(target.weights) : undefined, [target]);
+  // A timestamp in an unexpected unit throws rather than silently reading as
+  // "healthy forever"; drop those rows instead of taking the panel down.
   const metaVoteExpiries = useMemo(() => Object.entries(metaState?.validatorVoteTimestamps ?? {})
-    .map(([validatorId, timestamp]) => ({ validatorId, ...voteExpiryStatus(timestamp) }))
+    .flatMap(([validatorId, timestamp]) => {
+      try {
+        return [{ validatorId, ...voteExpiryStatus(timestamp) }];
+      } catch {
+        return [];
+      }
+    })
     .sort((a, b) => a.daysRemaining - b.daysRemaining), [metaState]);
+
+  const unreadableVoteCount = Object.keys(metaState?.validatorVoteTimestamps ?? {}).length - metaVoteExpiries.length;
+
+  const voteDrift = useMemo(() => {
+    if (!voteTarget || !metaState) return [];
+    const total = Object.values(metaState.validatorVotes).reduce((sum, votes) => sum + BigInt(votes), 0n);
+    return Object.entries(voteTarget.weights).map(([validatorId, targetPercent]) => {
+      const current = BigInt(metaState.validatorVotes[validatorId] ?? '0');
+      const actualPercent = total === 0n ? 0 : Number((current * 10_000n) / total) / 100;
+      return { validatorId, targetPercent, actualPercent, votingPower: current };
+    }).sort((a, b) => Math.abs(b.actualPercent - b.targetPercent) - Math.abs(a.actualPercent - a.targetPercent));
+  }, [metaState, voteTarget]);
   const urgentVotes = metaVoteExpiries.filter((vote) => vote.state !== 'healthy');
   const readyPositions = positions.filter((position) => position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n);
   const coolingPositions = positions.filter((position) => !position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n);
@@ -119,6 +154,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
     if (!metaVoteExpiries.length) return;
     setRefreshingVotes(true);
     let operationId: string | undefined;
+    let outcomes: unknown[];
     try {
       const operation = beginOperation({
         kind: 'metapool-refresh',
@@ -128,19 +164,26 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
         nextAction: 'Verify finality, then read the refreshed vote timestamps from Meta Pool.',
       });
       operationId = operation.operation.operationId;
-      const outcomes = await signAndSendTransactions({
+      outcomes = await signAndSendTransactions({
         signerId: signedAccountId,
         transactions: [{
           receiverId: META_POOL_VOTE_CONTRACT,
           actions: [Actions.functionCall('refresh_vote_timestamps', { voter_id: signedAccountId }, GAS_PER_META_VOTE, META_POOL_REFRESH_DEPOSIT)],
         }],
       });
-      recordSubmittedOperation(operationId, [{ receiverId: META_POOL_VOTE_CONTRACT, methodName: 'refresh_vote_timestamps' }], outcomes);
-      setNotice('Vote refresh submitted. Poolside will keep it pending until NEAR confirms finality.');
-      await reconcile();
     } catch (refreshError) {
       if (operationId) markOperationUnknown(operationId, refreshError);
       setError(`${refreshError instanceof Error ? refreshError.message : 'The wallet outcome is unknown.'} Check activity before retrying.`);
+      setRefreshingVotes(false);
+      return;
+    }
+
+    // Submitted. A failure while recording or reconciling must not present as a
+    // failed refresh.
+    recordSubmittedOperation(operationId, [{ receiverId: META_POOL_VOTE_CONTRACT, methodName: 'refresh_vote_timestamps' }], outcomes);
+    setNotice('Vote refresh submitted. Poolside will keep it pending until NEAR confirms finality.');
+    try {
+      await reconcile();
     } finally {
       setRefreshingVotes(false);
     }
@@ -204,7 +247,29 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
             {!readyPositions.length && !coolingPositions.length && !urgentVotes.length && <div className="inbox-clear"><CheckCircle2 size={24} /><strong>Nothing urgent.</strong><p>Pool exits and Meta Pool vote deadlines will appear here.</p></div>}
           </div>
           {metaVoteExpiries.length > 0 && urgentVotes.length === 0 && <div className="vote-health"><Vote size={15} /><span>{metaVoteExpiries.length} validator vote{metaVoteExpiries.length === 1 ? '' : 's'} healthy · earliest expiry in {metaVoteExpiries[0].daysRemaining} days</span><button type="button" onClick={() => void refreshVotes()} disabled={refreshingVotes}>Refresh now</button></div>}
+          {unreadableVoteCount > 0 && <div className="vote-health vote-health-warning"><AlertTriangle size={15} /><span>{unreadableVoteCount} vote position{unreadableVoteCount === 1 ? '' : 's'} reported a timestamp Poolside could not read, so no expiry is shown for {unreadableVoteCount === 1 ? 'it' : 'them'}.</span></div>}
         </section>
+
+        {voteTarget && voteDrift.length > 0 && (
+          <section className="control-panel vote-drift-panel">
+            <header><div><p className="kicker">Meta Pool votes</p><h2>Vote target vs actual</h2></div><Vote size={24} /></header>
+            <div className="drift-list">
+              {voteDrift.slice(0, 8).map((row) => {
+                const drift = row.actualPercent - row.targetPercent;
+                const direction = Math.abs(drift) < 0.5 ? 'on-target' : drift > 0 ? 'over' : 'under';
+                return (
+                  <div key={row.validatorId} className={`drift-row ${direction}`}>
+                    <div><strong>{row.validatorId}</strong><small>{row.actualPercent.toFixed(2)}% actual · {row.targetPercent}% target</small></div>
+                    <span>{direction === 'on-target' ? 'On target' : `${drift > 0 ? '+' : ''}${drift.toFixed(2)} pp`}</span>
+                    <em>{formatVotingPower(row.votingPower, 2)} VP</em>
+                  </div>
+                );
+              })}
+              <div className="staged-warning"><Vote size={16} /><p>Meta Pool decides validator eligibility and applies vote-directed delegation gradually, so actual voting power can trail a target that was submitted successfully.</p></div>
+              <button className="panel-action" type="button" onClick={onBuildMix} disabled={!shortlist.length}>Adjust the vote mix <ArrowRight size={15} /></button>
+            </div>
+          </section>
+        )}
 
         <section className="control-panel activity-panel">
           <header><div><p className="kicker">Activity + finality</p><h2>Wallet operations</h2></div><Activity size={24} /></header>
@@ -215,7 +280,14 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
                   <span className="operation-status">{operationIcon(operation.status)}</span>
                   <div><strong>{operation.summary}</strong><small>{new Date(operation.createdAt).toLocaleString()} · {operation.receipts.length || 'no'} receipt{operation.receipts.length === 1 ? '' : 's'}</small>{operation.nextAction && operation.status !== 'finalized' && <p>{operation.nextAction}</p>}</div>
                   <em>{statusLabels[operation.status]}</em>
-                  <div className="operation-links">{operation.receipts.flatMap((receipt) => receipt.hash ? [<a key={receipt.hash} href={`https://nearblocks.io/txns/${receipt.hash}`} target="_blank" rel="noreferrer" aria-label={`Open ${receipt.methodName} transaction`}><ExternalLink size={13} /></a>] : [])}</div>
+                  <div className="operation-links">
+                    {operation.receipts.flatMap((receipt) => receipt.hash ? [<a key={receipt.hash} href={`https://nearblocks.io/txns/${receipt.hash}`} target="_blank" rel="noreferrer" aria-label={`Open ${receipt.methodName} transaction`}><ExternalLink size={13} /></a>] : [])}
+                    {(operation.status === 'unknown' || operation.status === 'failed') && (
+                      <button className="operation-dismiss" type="button" onClick={() => dismiss(operation.operationId)} aria-label={`Dismiss: ${operation.summary}`} title="Remove from this ledger">
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
                 </article>
               ))}
               <button className="panel-action" type="button" onClick={() => void reconcile()} disabled={reconciling}><RefreshCw className={reconciling ? 'spin' : ''} size={14} /> Check NEAR finality</button>

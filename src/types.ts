@@ -1,5 +1,6 @@
 export type MediaKind = 'image' | 'video';
 export type StakeBand = 'established' | 'mid-sized' | 'emerging';
+export type DiscoveryView = 'discover' | 'plan' | 'portfolio' | 'control';
 
 export interface ProfileMedia {
   kind: MediaKind;

@@ -126,6 +126,16 @@ export function orderCandidatesAcrossStakeBands<T extends { band: StakeBand }>(c
   return ordered;
 }
 
+/**
+ * Re-randomizes an existing deck through the same 2/3/5 band waves used to
+ * build it, so "take another lap" genuinely deals a different order rather than
+ * replaying the one just finished.
+ */
+export function reshuffleValidatorDeck(validators: ValidatorProfile[]): ValidatorProfile[] {
+  return orderCandidatesAcrossStakeBands(validators.map((validator) => ({ validator, band: validator.stakeBand })))
+    .map(({ validator }) => validator);
+}
+
 export function excludeCaptureCoalition<T>(rankedValidators: T[], captureCount: number | undefined) {
   if (captureCount === undefined) return rankedValidators;
   if (!Number.isInteger(captureCount) || captureCount < 0) throw new Error('Capture coalition size must be a non-negative integer.');

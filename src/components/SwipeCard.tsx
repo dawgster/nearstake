@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { motion, useMotionValue, useTransform } from 'motion/react';
 import { BadgeCheck, Heart, Info, MoveLeft, X } from 'lucide-react';
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
-import { formatYoctoNear } from '@/lib/allocation';
+import { compactStake } from '@/lib/allocation';
 import type { ValidatorProfile } from '@/types';
 
 interface SwipeCardProps {
@@ -10,13 +10,6 @@ interface SwipeCardProps {
   nextValidator?: ValidatorProfile;
   onSwipe: (direction: 'left' | 'right') => void;
   onOpenProfile: () => void;
-}
-
-function compactStake(yocto: string) {
-  const whole = BigInt(yocto) / (10n ** 24n);
-  if (whole >= 1000000n) return `${(Number(whole / 10000n) / 100).toLocaleString()}M`;
-  if (whole >= 1000n) return `${(Number(whole / 10n) / 100).toLocaleString()}K`;
-  return formatYoctoNear(BigInt(yocto), 0);
 }
 
 export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: SwipeCardProps) {
