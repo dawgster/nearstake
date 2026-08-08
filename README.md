@@ -22,7 +22,7 @@ Poolside is a playful NEAR validator discovery and direct-staking prototype. Peo
 - A wallet-aware **Control room** with an activity ledger, NEAR `FINAL` reconciliation, transaction receipts, an action inbox, target-versus-actual drift, and staged rebalance amounts.
 - Diversification impact previews showing validator count, largest exposure, and effective validator count before the wallet opens.
 - Meta Pool vote-expiry monitoring and the contract's exact `refresh_vote_timestamps` flow with its required 0.01 NEAR deposit.
-- Browser-observed multi-epoch validator scorecards. The UI states the number of samples and does not invent historical windows it has not observed. An epoch is opened empty and records only the validators you actually meet, so the history stays proportional to your own browsing rather than to the size of the validator set; if storage does fill, the oldest epochs are shed rather than the write failing silently.
+- Multi-epoch validator scorecards from an indexed history service. The UI states how many epochs the index holds and does not invent windows it has not been given. Without the service configured it says so plainly and shows current-epoch figures only — see [`docs/validator-history-api.md`](docs/validator-history-api.md).
 - A discovery session — shortlist, deck order, position and current view — that survives a page reload and a redirect wallet round trip for twelve hours.
 - Real URLs for the four views (`/`, `/plan`, `/portfolio`, `/control`), so deep links and the browser Back button work.
 - Validator owner studio with on-chain owner lookup, NEP-413 profile signing, NEAR Kit signature/key verification, and a gallery of up to six photo or video URLs. A configurable profile-service boundary supplies durable one-time nonces and publication.
@@ -71,6 +71,8 @@ Copy `.env.example` to `.env` and set the service URL for durable profile public
 Profiles read back from the service are re-validated in the browser before they are rendered: required fields, the studio's own text length caps, HTTPS-only media, and a six-item gallery cap. The "owner verified" badge still reflects the service's verification rather than a check the client can repeat — see [`docs/profile-api.md`](docs/profile-api.md) for what the API would need to return to close that gap.
 
 ## Data and product notes
+
+Poolside holds no server state of its own. Everything it displays comes from NEAR directly, or from one of two optional read-mostly services it can be pointed at: the [profile service](docs/profile-api.md) for signed validator profiles, and the [validator history service](docs/validator-history-api.md) for indexed multi-epoch scorecards. Both are absent by default and both degrade to an explicit "not configured" state rather than to a fabricated one. Neither ever touches funds.
 
 The feed shows current epoch production performance and pool fee—not a predicted APY. Poolside waits for current mainnet data, groups healthy pool-shaped validators into stake-size bands, randomizes within each band, and interleaves every candidate in 2/3/5 waves. No artificial card cap is applied. Emerging pools make up half of each complete wave while enough remain, so discovery is not dominated by the biggest operators. Pool metadata loads lazily for the visible profile, and every selected pool must pass a fresh standard staking-pool compatibility check before direct staking reaches the wallet. It is still a discovery interface, not a recommendation engine or investment advice.
 

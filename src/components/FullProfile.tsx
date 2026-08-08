@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, BadgeCheck, Heart, Play, ShieldCheck, X } from '
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
 import { useDialog } from '@/hooks/useDialog';
 import { compactStake } from '@/lib/allocation';
-import { getValidatorTrend } from '@/lib/validatorHistory';
+import { fetchValidatorTrend, validatorHistoryConfigured, type ValidatorTrend } from '@/lib/validatorHistory';
 import type { ProfileMedia, ValidatorProfile } from '@/types';
 
 interface FullProfileProps {
@@ -48,12 +48,31 @@ export function FullProfile({ validator, onClose, onDecision }: FullProfileProps
   });
 
   const activeMedia = media[mediaIndex];
-  // Reads and parses the whole epoch-history blob, so it must not run on every
-  // gallery step.
-  const trend = useMemo(
-    () => (validator ? getValidatorTrend(validator.accountId) : undefined),
-    [validator],
-  );
+
+  const [trend, setTrend] = useState<ValidatorTrend>();
+  const [trendState, setTrendState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const historyAvailable = validatorHistoryConfigured();
+  const accountId = validator?.accountId;
+
+  useEffect(() => {
+    if (!accountId || !historyAvailable) {
+      setTrend(undefined);
+      setTrendState('idle');
+      return undefined;
+    }
+    const controller = new AbortController();
+    setTrendState('loading');
+    fetchValidatorTrend(accountId, { signal: controller.signal })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setTrend(result);
+        setTrendState('ready');
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTrendState('error');
+      });
+    return () => controller.abort();
+  }, [accountId, historyAvailable]);
 
   return (
     <AnimatePresence>
@@ -142,9 +161,20 @@ export function FullProfile({ validator, onClose, onDecision }: FullProfileProps
               </div>
 
               <div className="epoch-scorecard">
-                <div className="scorecard-heading"><span>Multi-epoch scorecard</span><small>{trend?.observedEpochs ?? 0} epoch{trend?.observedEpochs === 1 ? '' : 's'} observed by this browser</small></div>
-                {(trend?.observedEpochs ?? 0) < 2 ? (
-                  <p>One live sample is saved. Trends appear after this browser observes the validator in another epoch.</p>
+                <div className="scorecard-heading">
+                  <span>Multi-epoch scorecard</span>
+                  <small>{trendState === 'ready' && trend
+                    ? `${trend.observedEpochs} epoch${trend.observedEpochs === 1 ? '' : 's'} indexed`
+                    : 'Indexed epoch history'}</small>
+                </div>
+                {!historyAvailable ? (
+                  <p>Multi-epoch history is served by the validator history service, which is not configured for this deployment. The current-epoch figures above come straight from mainnet.</p>
+                ) : trendState === 'loading' ? (
+                  <p>Reading indexed epoch history…</p>
+                ) : trendState === 'error' ? (
+                  <p>The validator history service is unavailable, so no trend is shown. Nothing above it is affected.</p>
+                ) : (trend?.observedEpochs ?? 0) < 2 ? (
+                  <p>The index holds {trend?.observedEpochs ?? 0} epoch{trend?.observedEpochs === 1 ? '' : 's'} for this validator. Trends appear once it has recorded a second one.</p>
                 ) : (
                   <div>
                     <span><small>Stake change</small><strong>{trend?.stakeChangePercent === undefined ? '—' : `${trend.stakeChangePercent >= 0 ? '+' : ''}${trend.stakeChangePercent.toFixed(2)}%`}</strong></span>

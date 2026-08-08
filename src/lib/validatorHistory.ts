@@ -1,8 +1,27 @@
-import type { ValidatorFeed, ValidatorProfile } from '@/types';
+import { VALIDATOR_HISTORY_API_BASE_URL } from '@/config';
 
-const HISTORY_STORAGE_KEY = 'poolside:validator-epoch-history:v2';
-const LEGACY_HISTORY_KEYS = ['poolside:validator-epoch-history:v1'];
-const MAX_EPOCHS = 30;
+/**
+ * Epoch history is an indexing job, not a browser job.
+ *
+ * This used to accumulate in localStorage from whatever the current session
+ * happened to look at. That could never be more than one browser's sample: a
+ * first-time visitor saw a single epoch, a trend needed the same person to
+ * return to the same browser across several 12-hour epochs and open the same
+ * validator each time, and the numbers were never comparable between users.
+ * A service that reads the `validators` RPC once per epoch has the whole set,
+ * for everyone, from the first page view.
+ *
+ * The client is now purely a reader. When no service is configured the UI says
+ * so plainly rather than showing a sample size that means nothing.
+ */
+
+const LEGACY_HISTORY_KEYS = [
+  'poolside:validator-epoch-history:v1',
+  'poolside:validator-epoch-history:v2',
+];
+
+const REQUEST_TIMEOUT_MS = 6_000;
+const DEFAULT_EPOCH_LIMIT = 30;
 
 export interface ValidatorEpochSample {
   epochStartHeight: number;
@@ -13,12 +32,6 @@ export interface ValidatorEpochSample {
   feePercent?: number;
 }
 
-interface EpochSnapshot {
-  epochStartHeight: number;
-  capturedAt: string;
-  validators: Record<string, Omit<ValidatorEpochSample, 'epochStartHeight' | 'capturedAt'>>;
-}
-
 export interface ValidatorTrend {
   samples: ValidatorEpochSample[];
   observedEpochs: number;
@@ -27,103 +40,76 @@ export interface ValidatorTrend {
   rankChange?: number;
 }
 
-function readHistory(): EpochSnapshot[] {
-  if (typeof localStorage === 'undefined') return [];
-  try {
-    const parsed = JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) || '[]') as unknown;
-    return Array.isArray(parsed) ? parsed.filter((item): item is EpochSnapshot => Boolean(
-      item && typeof item === 'object' &&
-      Number.isFinite((item as EpochSnapshot).epochStartHeight) &&
-      (item as EpochSnapshot).validators && typeof (item as EpochSnapshot).validators === 'object',
-    )) : [];
-  } catch {
-    return [];
-  }
+export function validatorHistoryConfigured() {
+  return Boolean(VALIDATOR_HISTORY_API_BASE_URL);
 }
 
-/**
- * Writes newest-first, dropping the oldest epochs until the payload fits.
- * A quota failure used to be swallowed, which silently froze the scorecard
- * while the UI kept claiming to be observing new epochs.
- */
-function writeHistory(snapshots: EpochSnapshot[]) {
-  if (typeof localStorage === 'undefined') return false;
-  let candidate = snapshots.slice(0, MAX_EPOCHS);
-  while (candidate.length > 0) {
-    try {
-      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(candidate));
-      return true;
-    } catch {
-      candidate = candidate.slice(0, Math.floor(candidate.length / 2));
-    }
-  }
-  try {
-    localStorage.removeItem(HISTORY_STORAGE_KEY);
-  } catch {
-    // Nothing left to try; the scorecard degrades to "no epochs observed".
-  }
-  return false;
-}
-
-function dropLegacyHistory() {
+/** One-time cleanup of the browser-local history this replaced. */
+export function dropLegacyLocalHistory() {
   if (typeof localStorage === 'undefined') return;
   LEGACY_HISTORY_KEYS.forEach((key) => {
     try {
       localStorage.removeItem(key);
     } catch {
-      // A storage that refuses removal will also refuse writes; nothing to do.
+      // A storage that refuses removal is not worth failing a page load over.
     }
   });
 }
 
-/**
- * Opens an epoch, without recording anyone yet. Validators are added by
- * `updateCurrentEpochValidator` as the user actually meets them, so the
- * snapshot stays proportional to what was viewed rather than to the size of
- * the whole validator set.
- */
-export function recordValidatorEpoch(feed: ValidatorFeed) {
-  if (typeof localStorage === 'undefined' || !feed.live) return false;
-  dropLegacyHistory();
-  const history = readHistory();
-  if (history.some((snapshot) => snapshot.epochStartHeight === feed.epochStartHeight)) return true;
-  return writeHistory([{
-    epochStartHeight: feed.epochStartHeight,
-    capturedAt: new Date().toISOString(),
-    validators: {},
-  }, ...history]);
+function isSample(value: unknown): value is ValidatorEpochSample {
+  if (!value || typeof value !== 'object') return false;
+  const sample = value as ValidatorEpochSample;
+  return Number.isFinite(sample.epochStartHeight) &&
+    typeof sample.stakeYocto === 'string' && /^\d+$/.test(sample.stakeYocto) &&
+    Number.isFinite(sample.rank) &&
+    Number.isFinite(sample.performancePercent);
 }
 
-export function updateCurrentEpochValidator(validator: ValidatorProfile, epochStartHeight: number) {
-  if (typeof localStorage === 'undefined') return false;
-  const history = readHistory();
-  const snapshot = history.find((item) => item.epochStartHeight === epochStartHeight);
-  if (!snapshot) return false;
-  snapshot.validators[validator.accountId] = {
-    stakeYocto: validator.stakeYocto,
-    rank: validator.rank,
-    performancePercent: validator.uptime,
-    feePercent: validator.feePercent,
-  };
-  return writeHistory(history);
-}
+/** Derived here rather than in the contract, so the service stays a plain index. */
+export function trendFromSamples(samples: ValidatorEpochSample[]): ValidatorTrend {
+  const ordered = [...samples].sort((a, b) => a.epochStartHeight - b.epochStartHeight);
+  const first = ordered[0];
+  const last = ordered.at(-1);
+  if (!first || !last) return { samples: ordered, observedEpochs: ordered.length };
 
-export function getValidatorTrend(accountId: string): ValidatorTrend {
-  const samples = readHistory().flatMap((snapshot): ValidatorEpochSample[] => {
-    const validator = snapshot.validators[accountId];
-    return validator ? [{ ...validator, epochStartHeight: snapshot.epochStartHeight, capturedAt: snapshot.capturedAt }] : [];
-  }).sort((a, b) => a.epochStartHeight - b.epochStartHeight);
-  const first = samples[0];
-  const last = samples.at(-1);
-  if (!first || !last) return { samples, observedEpochs: samples.length };
   const firstStake = BigInt(first.stakeYocto);
   const lastStake = BigInt(last.stakeYocto);
-  const stakeChangePercent = firstStake === 0n ? undefined : Number(((lastStake - firstStake) * 10_000n) / firstStake) / 100;
   return {
-    samples,
-    observedEpochs: samples.length,
-    stakeChangePercent,
+    samples: ordered,
+    observedEpochs: ordered.length,
+    stakeChangePercent: firstStake === 0n ? undefined : Number(((lastStake - firstStake) * 10_000n) / firstStake) / 100,
     performanceChange: last.performancePercent - first.performancePercent,
     rankChange: first.rank - last.rank,
   };
+}
+
+/**
+ * Resolves to undefined when no history service is configured, which the UI
+ * reports as "not available" rather than as an empty history.
+ */
+export async function fetchValidatorTrend(
+  accountId: string,
+  { limit = DEFAULT_EPOCH_LIMIT, signal }: { limit?: number; signal?: AbortSignal } = {},
+): Promise<ValidatorTrend | undefined> {
+  if (!VALIDATOR_HISTORY_API_BASE_URL) return undefined;
+
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort);
+  const timeoutId = setTimeout(abort, REQUEST_TIMEOUT_MS);
+
+  try {
+    const url = `${VALIDATOR_HISTORY_API_BASE_URL}/v1/validators/${encodeURIComponent(accountId)}/history?limit=${limit}`;
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
+    if (!response.ok) throw new Error(`Validator history service returned HTTP ${response.status}.`);
+
+    const payload = await response.json() as { accountId?: string; samples?: unknown };
+    if (payload.accountId !== accountId) throw new Error('Validator history service returned another validator.');
+    if (!Array.isArray(payload.samples)) throw new Error('Validator history service returned an invalid sample list.');
+
+    return trendFromSamples(payload.samples.filter(isSample).slice(0, limit));
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', abort);
+  }
 }

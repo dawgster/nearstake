@@ -2,7 +2,6 @@ import { Near } from 'near-kit';
 import { CREATOR_POOL_ID } from '@/config';
 import { profileCopyFor } from '@/data/profileCopy';
 import { stakeSharePercent, totalStake, validatorsToReachStakeShare } from '@/lib/stakeStats';
-import { recordValidatorEpoch } from '@/lib/validatorHistory';
 import { loadPublishedProfiles } from '@/lib/profileRepository';
 import type { SavedValidatorProfile, StakeBand, ValidatorFeed, ValidatorProfile } from '@/types';
 
@@ -295,7 +294,6 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
     capture33Count,
     totalStakeYocto: live ? networkTotal.toString() : undefined,
   };
-  recordValidatorEpoch(feed);
   return feed;
 }
 

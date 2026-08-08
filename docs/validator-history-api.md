@@ -1,0 +1,51 @@
+# Poolside validator history API
+
+Set `VITE_VALIDATOR_HISTORY_API_BASE_URL` to enable multi-epoch validator scorecards. Without it, the frontend states that history is unavailable and shows only current-epoch figures read straight from mainnet.
+
+## Why this is a service and not browser storage
+
+Epoch history is an indexing job. Poolside previously accumulated it in `localStorage` from whatever the current session happened to look at, which could never be more than one browser's sample:
+
+- a first-time visitor always saw a single epoch, so the trend never rendered;
+- a trend required the same person to return to the same browser across several 12-hour epochs *and* open the same validator each time;
+- numbers were not comparable between users, because each browser had seen a different subset;
+- the store grew with the size of the validator set and competed for quota with operations and profiles.
+
+A service that reads the `validators` RPC once per epoch has the whole set, for everyone, from the first page view.
+
+## Contract
+
+`GET /v1/validators/{accountId}/history?limit={n}`
+
+```json
+{
+  "accountId": "aurora.poolv1.near",
+  "samples": [
+    {
+      "epochStartHeight": 207805934,
+      "capturedAt": "2026-08-08T09:14:02.000Z",
+      "stakeYocto": "30537546194965435817402727581986",
+      "rank": 12,
+      "performancePercent": 99.87,
+      "feePercent": 5
+    }
+  ]
+}
+```
+
+- `accountId` must echo the requested validator. The client rejects a mismatched response rather than attributing one validator's history to another.
+- `stakeYocto` is an exact integer string. It routinely exceeds `Number.MAX_SAFE_INTEGER`, and the client parses it as `bigint`; a JSON number here loses precision.
+- `samples` may be in any order; the client sorts by `epochStartHeight`. Samples that fail validation are dropped rather than rendered.
+- `limit` caps the returned window. The client asks for 30 (roughly 15 days at ~12-hour epochs).
+- Trend figures — stake change, performance change, rank movement — are derived client-side from the samples, so the service stays a plain index.
+
+## Service responsibilities
+
+- Poll the NEAR `validators` RPC once per epoch and record every validator in the set, not only those someone viewed.
+- Key snapshots on `epoch_start_height` so a re-poll within one epoch is idempotent.
+- Retain enough history to serve the requested window, and prune on its own schedule.
+- Record `feePercent` where a `get_reward_fee_fraction` read succeeded, and omit it where it did not, rather than carrying a stale value forward.
+- Serve CORS for the app's origin, rate limit, and stay read-only and unauthenticated — every value it returns is already public chain state.
+- Degrade visibly: the client shows an explicit "unavailable" state on error and never presents a gap in the index as a flat trend.
+
+An outage here affects only the scorecard. Discovery, allocation, staking and the control room all read from NEAR directly and are unaffected.

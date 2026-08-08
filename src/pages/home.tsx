@@ -9,7 +9,7 @@ import { pathForView, viewFromPath } from '@/lib/navigation';
 import { clearSession, readSession, restoreDeckOrder, writeSession } from '@/lib/session';
 import { addToShortlist, shortlistLimit } from '@/lib/shortlist';
 import { fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
-import { updateCurrentEpochValidator } from '@/lib/validatorHistory';
+import { dropLegacyLocalHistory } from '@/lib/validatorHistory';
 import type { DiscoveryView, SavedValidatorProfile, ValidatorFeed, ValidatorProfile } from '@/types';
 
 type SwipeDirection = 'left' | 'right';
@@ -70,6 +70,10 @@ const Home = () => {
   }, []);
 
   useEffect(() => { void loadFeed(restored?.deckOrder); }, [loadFeed, restored]);
+
+  // Epoch history moved to the history service; clear what earlier versions
+  // accumulated in this browser.
+  useEffect(() => { dropLegacyLocalHistory(); }, []);
 
   const validators = useMemo(() => feed?.validators ?? [], [feed]);
   const activeShortlistLimit = shortlistLimit(likedIds);
@@ -133,12 +137,9 @@ const Home = () => {
         if (cancelled) return;
         setFeed((current) => current ? {
           ...current,
-          validators: current.validators.map((validator) => {
-            if (validator.accountId !== target.accountId) return validator;
-            const updated = { ...validator, ...metadata };
-            updateCurrentEpochValidator(updated, current.epochStartHeight);
-            return updated;
-          }),
+          validators: current.validators.map((validator) => (
+            validator.accountId === target.accountId ? { ...validator, ...metadata } : validator
+          )),
         } : current);
       }).catch(() => undefined);
     });

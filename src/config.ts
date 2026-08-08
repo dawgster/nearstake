@@ -12,3 +12,4 @@ export const META_POOL_VOTE_CONTRACT = 'mpdao-vote.near';
 export const META_POOL_VALIDATOR_APP = 'metastaking.app';
 export const FASTNEAR_API = 'https://api.fastnear.com';
 export const PROFILE_API_BASE_URL = import.meta.env.VITE_PROFILE_API_BASE_URL?.replace(/\/$/, '') as string | undefined;
+export const VALIDATOR_HISTORY_API_BASE_URL = import.meta.env.VITE_VALIDATOR_HISTORY_API_BASE_URL?.replace(/\/$/, '') as string | undefined;
