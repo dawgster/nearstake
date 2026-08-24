@@ -4,14 +4,17 @@ FROM node:22-slim
 
 WORKDIR /app
 
+RUN apt-get update && apt-get install -y --no-install-recommends gosu && rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json* ./
 RUN npm install --omit=dev && npm cache clean --force
 
 COPY src ./src
+COPY docker-entrypoint.sh ./
 
 ENV DATA_DIR=/data
-RUN mkdir -p /data && chown -R node:node /data
+RUN chmod +x docker-entrypoint.sh
 
-USER node
 EXPOSE 8080
+ENTRYPOINT ["./docker-entrypoint.sh"]
 CMD ["node", "src/index.mjs"]
