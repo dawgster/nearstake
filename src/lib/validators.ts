@@ -110,6 +110,23 @@ export async function fetchRewardApys(): Promise<Map<string, number>> {
   return apys;
 }
 
+// One measurement per session is plenty: block time drifts over days, not
+// minutes, and the history windows only need the year to be roughly right.
+let currentEpochsPerYear: Promise<number> | undefined;
+
+/** Measured epochs-per-year for the currently running epoch, cached. */
+export function measureCurrentEpochsPerYear(): Promise<number> {
+  currentEpochsPerYear ??= (async () => {
+    try {
+      const response = await readOnlyNear.rpc.call<ValidatorsResponse>('validators', [null]);
+      return await measureEpochsPerYear(response.epoch_start_height);
+    } catch {
+      return 365 * 24 * 60 * 60 / FALLBACK_EPOCH_SECONDS;
+    }
+  })();
+  return currentEpochsPerYear;
+}
+
 const fallbackValidators: RpcValidator[] = [
   { account_id: 'bisontrails2.poolv1.near', stake: '30537546194965435817402727581986', num_produced_blocks: 1557, num_expected_blocks: 1557, num_produced_chunks: 9803, num_expected_chunks: 9834 },
   { account_id: 'figment.poolv1.near', stake: '29069805279185737490123130133642', num_produced_blocks: 1361, num_expected_blocks: 1361, num_produced_chunks: 7021, num_expected_chunks: 7024 },

@@ -7,6 +7,7 @@ import { useShareProfile } from '@/hooks/useShareProfile';
 import { compactStake } from '@/lib/allocation';
 import { formatFeeNote, formatNetApy, netApyPercent } from '@/lib/netApy';
 import { fetchValidatorTrend, validatorHistoryConfigured, type ValidatorTrend } from '@/lib/validatorHistory';
+import { measureCurrentEpochsPerYear } from '@/lib/validators';
 import { InstantStake } from '@/components/InstantStake';
 import type { ProfileMedia, ValidatorProfile } from '@/types';
 
@@ -75,7 +76,10 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
     }
     const controller = new AbortController();
     setTrendState('loading');
-    fetchValidatorTrend(accountId, { signal: controller.signal })
+    // Measured once per session, then shared by every profile opened after it.
+    void measureCurrentEpochsPerYear()
+      .catch(() => undefined)
+      .then((epochsPerYear) => fetchValidatorTrend(accountId, { signal: controller.signal, epochsPerYear }))
       .then((result) => {
         if (controller.signal.aborted) return;
         setTrend(result);

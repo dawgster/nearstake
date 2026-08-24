@@ -1,5 +1,5 @@
 import { VALIDATOR_HISTORY_API_BASE_URL } from '@/config';
-import { netApyPercent } from '@/lib/netApy';
+import { netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
 
 /**
  * Epoch history is an indexing job, not a browser job.
@@ -47,6 +47,16 @@ export interface ValidatorEpochSample {
   rank: number;
   performancePercent: number;
   feePercent?: number;
+  /** Rewards the protocol paid for this epoch, when the index recorded them. */
+  rewardYocto?: string;
+}
+
+export interface TrendOptions {
+  /**
+   * Measured epochs-per-year, used to annualize sample rewards into real
+   * gross APY. Without it the windows fall back to the base-rate estimate.
+   */
+  epochsPerYear?: number;
 }
 
 export interface ValidatorTrend {
@@ -80,14 +90,18 @@ function isSample(value: unknown): value is ValidatorEpochSample {
   return Number.isFinite(sample.epochStartHeight) &&
     typeof sample.stakeYocto === 'string' && /^\d+$/.test(sample.stakeYocto) &&
     Number.isFinite(sample.rank) &&
-    Number.isFinite(sample.performancePercent);
+    Number.isFinite(sample.performancePercent) &&
+    (sample.rewardYocto === undefined || (typeof sample.rewardYocto === 'string' && /^\d+$/.test(sample.rewardYocto)));
+}
+
+/** Real rewards when the index and a measured year agree; estimate otherwise. */
+function sampleNetApy(sample: ValidatorEpochSample, epochsPerYear?: number) {
+  const fromRewards = annualizeRewardApy(sample.rewardYocto, sample.stakeYocto, epochsPerYear);
+  if (fromRewards !== undefined) return fromRewards;
+  return netApyPercent({ feePercent: sample.feePercent, performancePercent: sample.performancePercent });
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-function sampleNetApy(sample: ValidatorEpochSample) {
-  return netApyPercent({ feePercent: sample.feePercent, performancePercent: sample.performancePercent });
-}
 
 /**
  * Change in estimated net APY across a window ending at the newest sample. The
@@ -95,10 +109,10 @@ function sampleNetApy(sample: ValidatorEpochSample) {
  * endpoints are real indexed epochs. Undefined means the index does not reach
  * back far enough (or has no fee recorded at one endpoint) — not "no change".
  */
-function netApyChangeOverDays(ordered: ValidatorEpochSample[], days: number): number | undefined {
+function netApyChangeOverDays(ordered: ValidatorEpochSample[], days: number, epochsPerYear?: number): number | undefined {
   const last = ordered.at(-1);
   if (!last) return undefined;
-  const lastApy = sampleNetApy(last);
+  const lastApy = sampleNetApy(last, epochsPerYear);
   if (lastApy === undefined) return undefined;
   const cutoff = new Date(last.capturedAt).getTime() - days * DAY_MS;
   let baseline: ValidatorEpochSample | undefined;
@@ -107,13 +121,13 @@ function netApyChangeOverDays(ordered: ValidatorEpochSample[], days: number): nu
     else break;
   }
   if (!baseline) return undefined;
-  const baselineApy = sampleNetApy(baseline);
+  const baselineApy = sampleNetApy(baseline, epochsPerYear);
   if (baselineApy === undefined) return undefined;
   return lastApy - baselineApy;
 }
 
 /** Derived here rather than in the contract, so the service stays a plain index. */
-export function trendFromSamples(samples: ValidatorEpochSample[]): ValidatorTrend {
+export function trendFromSamples(samples: ValidatorEpochSample[], { epochsPerYear }: TrendOptions = {}): ValidatorTrend {
   const ordered = [...samples].sort((a, b) => a.epochStartHeight - b.epochStartHeight);
   const first = ordered[0];
   const last = ordered.at(-1);
@@ -122,8 +136,8 @@ export function trendFromSamples(samples: ValidatorEpochSample[]): ValidatorTren
   const firstStake = BigInt(first.stakeYocto);
   const lastStake = BigInt(last.stakeYocto);
   const fullWindowChange = (() => {
-    const lastApy = sampleNetApy(last);
-    const firstApy = sampleNetApy(first);
+    const lastApy = sampleNetApy(last, epochsPerYear);
+    const firstApy = sampleNetApy(first, epochsPerYear);
     if (lastApy === undefined || firstApy === undefined) return undefined;
     return lastApy - firstApy;
   })();
@@ -134,7 +148,7 @@ export function trendFromSamples(samples: ValidatorEpochSample[]): ValidatorTren
     performanceChange: last.performancePercent - first.performancePercent,
     rankChange: first.rank - last.rank,
     netApyWindows: [
-      ...TREND_WINDOWS.map(({ label, days }) => ({ label, change: netApyChangeOverDays(ordered, days) })),
+      ...TREND_WINDOWS.map(({ label, days }) => ({ label, change: netApyChangeOverDays(ordered, days, epochsPerYear) })),
       { label: FULL_WINDOW_LABEL, change: fullWindowChange },
     ],
   };
@@ -146,7 +160,7 @@ export function trendFromSamples(samples: ValidatorEpochSample[]): ValidatorTren
  */
 export async function fetchValidatorTrend(
   accountId: string,
-  { limit = DEFAULT_EPOCH_LIMIT, signal }: { limit?: number; signal?: AbortSignal } = {},
+  { limit = DEFAULT_EPOCH_LIMIT, signal, epochsPerYear }: TrendOptions & { limit?: number; signal?: AbortSignal } = {},
 ): Promise<ValidatorTrend | undefined> {
   if (!VALIDATOR_HISTORY_API_BASE_URL) return undefined;
 
@@ -164,7 +178,7 @@ export async function fetchValidatorTrend(
     if (payload.accountId !== accountId) throw new Error('Validator history service returned another validator.');
     if (!Array.isArray(payload.samples)) throw new Error('Validator history service returned an invalid sample list.');
 
-    return trendFromSamples(payload.samples.filter(isSample).slice(0, limit));
+    return trendFromSamples(payload.samples.filter(isSample).slice(0, limit), { epochsPerYear });
   } finally {
     clearTimeout(timeoutId);
     signal?.removeEventListener('abort', abort);

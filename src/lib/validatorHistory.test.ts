@@ -79,6 +79,41 @@ describe('trendFromSamples', () => {
     const trend = trendFromSamples([sample(1), sample(2, { feePercent: 5 })]);
     expect(trend.netApyWindows.every((entry) => entry.change === undefined)).toBe(true);
   });
+
+  it('annualizes indexed rewards when a measured epochs-per-year is supplied', () => {
+    const trend = trendFromSamples([
+      sample(1, { stakeYocto: '100000', rewardYocto: '4', feePercent: 10 }),
+      sample(9, { stakeYocto: '100000', rewardYocto: '6', feePercent: 10 }), // newest, Jan 9
+    ], { epochsPerYear: 1000 });
+    // Rewards dominate: (6e-5 - 4e-5) of stake per epoch over 1000 epochs = 2pp.
+    expect(trend.netApyWindows[2].change).toBeCloseTo(2);
+  });
+
+  it('falls back to the base-rate estimate when rewards lack a measured year', () => {
+    const trend = trendFromSamples([
+      sample(1, { stakeYocto: '100000', rewardYocto: '4', feePercent: 0 }),
+      sample(9, { stakeYocto: '100000', rewardYocto: '6', feePercent: 0 }),
+    ]);
+    // No epochsPerYear: rewards are unusable, so both endpoints fall back to
+    // the same base rate and the full window reads as flat rather than wrong.
+    expect(trend.netApyWindows[2].change).toBeCloseTo(0);
+  });
+
+  it('drops samples whose reward field is not an exact integer string', async () => {
+    const fetchMock = mockJson({
+      accountId: 'aurora.poolv1.near',
+      samples: [
+        { ...sample(1, { feePercent: 5 }), rewardYocto: '1.5' },
+        sample(2, { feePercent: 5, rewardYocto: '40000' }),
+      ],
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { fetchValidatorTrend } = await loadClient(HISTORY_API);
+
+    const trend = await fetchValidatorTrend('aurora.poolv1.near');
+    // The malformed first sample is dropped entirely; one epoch remains.
+    expect(trend?.observedEpochs).toBe(1);
+  });
 });
 
 const HISTORY_API = 'https://history.nearstake.test';
