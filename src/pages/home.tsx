@@ -6,6 +6,7 @@ import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
 import { SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
 import { pathForView, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
+import { recordProfileEvent } from '@/lib/profileAnalytics';
 import { clearSession, readSession, restoreDeckOrder, writeSession, type DiscoverySession } from '@/lib/session';
 import { addToShortlist, shortlistAtCapacity } from '@/lib/shortlist';
 import { fetchSharedValidator, fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
@@ -165,6 +166,15 @@ const Home = () => {
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [selectedProfile, validatorsById]);
+
+  // Count each shared-profile visit for its owner — once per link, however the
+  // visitor navigates afterwards.
+  const countedShares = useRef(new Set<string>());
+  useEffect(() => {
+    if (!sharedProfileOpen || !selectedProfile || countedShares.current.has(selectedProfile)) return;
+    countedShares.current.add(selectedProfile);
+    recordProfileEvent(selectedProfile, 'view');
+  }, [selectedProfile, sharedProfileOpen]);
 
   const addValidatorToShortlist = useCallback((accountId: string) => {
     setLikedIds((ids) => addToShortlist(ids, accountId));

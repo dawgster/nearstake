@@ -4,6 +4,7 @@ import { BadgeCheck, CircleAlert, ExternalLink, LoaderCircle, ShieldCheck, Walle
 import { GAS_PER_STAKE, GAS_RESERVE_YOCTO } from '@/config';
 import { formatYoctoNear, parseNearToYocto } from '@/lib/allocation';
 import { beginOperation, markOperationUnknown, recordSubmittedOperation, transactionHash } from '@/lib/operations';
+import { recordProfileEvent } from '@/lib/profileAnalytics';
 import { verifyPoolCompatibility } from '@/lib/validators';
 
 interface InstantStakeProps {
@@ -79,6 +80,7 @@ export function InstantStake({ accountId }: InstantStakeProps) {
     // The wallet has responded. Bookkeeping past this point must never be
     // reported as a wallet failure or downgrade a submitted operation.
     setReceiptHash(transactionHash(outcomes[0]));
+    recordProfileEvent(accountId, 'stake');
     try {
       recordSubmittedOperation(operationId, [{ receiverId: accountId, methodName: 'deposit_and_stake' }], outcomes);
     } catch (bookkeepingError) {
