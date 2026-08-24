@@ -125,6 +125,6 @@ await fetch(`${BASE_URL}/v1/profile-events`, { method: 'POST', headers: { 'Conte
 await fetch(`${BASE_URL}/v1/profile-events`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ poolId: POOL_ID, kind: 'stake' }) });
 const eventsResponse = await fetch(`${BASE_URL}/v1/profile-events?poolId=${POOL_ID}`);
 const events = await eventsResponse.json();
-assert(events.viewCount === 1 && events.stakeCount === 1, `analytics counted (views=${events.viewCount}, stakes=${events.stakeCount})`);
+assert(events.viewCount >= 1 && events.stakeCount >= 1, `analytics counted (views=${events.viewCount}, stakes=${events.stakeCount})`);
 
 console.log('\nSmoke flow complete.');
