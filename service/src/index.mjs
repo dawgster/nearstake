@@ -11,6 +11,22 @@ const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const MEDIA_DIR = process.env.MEDIA_DIR || path.join(DATA_DIR, 'media');
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || '*').split(',').map((origin) => origin.trim());
+const RPC_URL = process.env.RPC_URL || 'https://rpc.mainnet.near.org';
+const RECIPIENT = process.env.RECIPIENT || 'nearstake.date';
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
+const NONCE_TTL_MS = Number(process.env.NONCE_TTL_MS || 10 * 60 * 1000);
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
+const FIELD_LIMITS = { title: 54, tagline: 96, bio: 280, funFact: 120 };
+const MAX_MEDIA_ITEMS = 6;
+
+fs.mkdirSync(MEDIA_DIR, { recursive: true });
+const state = new JsonStore(path.join(DATA_DIR, 'state.json'), { nonces: {}, profiles: {}, events: {} });
+
+const app = express();
+app.set('trust proxy', true);
+app.use(express.json({ limit: '256kb' }));
 
 // CORS: the app is the only intended browser client. ALLOWED_ORIGIN accepts a
 // comma-separated list (custom domain + deployment URL) or * for development.
@@ -32,22 +48,6 @@ app.use((request, response, next) => {
   }
   next();
 });
-const RPC_URL = process.env.RPC_URL || 'https://rpc.mainnet.near.org';
-const RECIPIENT = process.env.RECIPIENT || 'nearstake.date';
-const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
-const NONCE_TTL_MS = Number(process.env.NONCE_TTL_MS || 10 * 60 * 1000);
-
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
-const FIELD_LIMITS = { title: 54, tagline: 96, bio: 280, funFact: 120 };
-const MAX_MEDIA_ITEMS = 6;
-
-fs.mkdirSync(MEDIA_DIR, { recursive: true });
-const state = new JsonStore(path.join(DATA_DIR, 'state.json'), { nonces: {}, profiles: {}, events: {} });
-
-const app = express();
-app.set('trust proxy', true);
-app.use(express.json({ limit: '256kb' }));
 
 // Sliding-window rate limiter, per IP per bucket.
 const rateBuckets = new Map();
