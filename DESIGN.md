@@ -255,7 +255,7 @@ The allocation list may end with one subdued, clearly disclosed suggestion for t
 
 ### Don't:
 
-- **Don't** resemble casino-like crypto hype: no speculative urgency, neon trading theatrics, or implied returns.
+- **Don't** resemble casino-like crypto hype: no speculative urgency, neon trading theatrics, or implied returns. (The estimated net APY is the one deliberate exception: it is a derivation from live on-chain fee and performance data against an approximate protocol yield, is always labeled "est.", and must be presented as evidence — never as a promise or a marketing number.)
 - **Don't** turn NearStake into a needlessly dense institutional finance dashboard; progressively reveal protocol detail around the action it affects.
 - **Don't** use dating-app parody to hide staking risk, transaction uncertainty, fees, reserves, or unbonding time.
 - **Don't** use Meta Lime outside Meta Pool voting contexts or let it compete with Match Tomato as the product primary.

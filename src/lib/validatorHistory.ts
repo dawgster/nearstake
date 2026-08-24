@@ -1,4 +1,5 @@
 import { VALIDATOR_HISTORY_API_BASE_URL } from '@/config';
+import { netApyPercent } from '@/lib/netApy';
 
 /**
  * Epoch history is an indexing job, not a browser job.
@@ -21,7 +22,23 @@ const LEGACY_HISTORY_KEYS = [
 ];
 
 const REQUEST_TIMEOUT_MS = 6_000;
-const DEFAULT_EPOCH_LIMIT = 30;
+// 90 epochs ≈ 45 days at ~12h epochs, which keeps the 30-day window fully
+// populated once the index has been running for a month.
+const DEFAULT_EPOCH_LIMIT = 90;
+
+export const TREND_WINDOWS = [
+  { label: '7-day', days: 7 },
+  { label: '30-day', days: 30 },
+] as const;
+
+export interface TrendWindowChange {
+  label: string;
+  /** Percentage-point change in estimated net APY across the window. */
+  change?: number;
+}
+
+/** The full indexed window, always the last row of the trend block. */
+export const FULL_WINDOW_LABEL = 'All indexed';
 
 export interface ValidatorEpochSample {
   epochStartHeight: number;
@@ -38,6 +55,7 @@ export interface ValidatorTrend {
   stakeChangePercent?: number;
   performanceChange?: number;
   rankChange?: number;
+  netApyWindows: TrendWindowChange[];
 }
 
 export function validatorHistoryConfigured() {
@@ -65,21 +83,60 @@ function isSample(value: unknown): value is ValidatorEpochSample {
     Number.isFinite(sample.performancePercent);
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function sampleNetApy(sample: ValidatorEpochSample) {
+  return netApyPercent({ feePercent: sample.feePercent, performancePercent: sample.performancePercent });
+}
+
+/**
+ * Change in estimated net APY across a window ending at the newest sample. The
+ * baseline is the last sample captured before the window opens, so both
+ * endpoints are real indexed epochs. Undefined means the index does not reach
+ * back far enough (or has no fee recorded at one endpoint) — not "no change".
+ */
+function netApyChangeOverDays(ordered: ValidatorEpochSample[], days: number): number | undefined {
+  const last = ordered.at(-1);
+  if (!last) return undefined;
+  const lastApy = sampleNetApy(last);
+  if (lastApy === undefined) return undefined;
+  const cutoff = new Date(last.capturedAt).getTime() - days * DAY_MS;
+  let baseline: ValidatorEpochSample | undefined;
+  for (const sample of ordered.slice(0, -1)) {
+    if (new Date(sample.capturedAt).getTime() <= cutoff) baseline = sample;
+    else break;
+  }
+  if (!baseline) return undefined;
+  const baselineApy = sampleNetApy(baseline);
+  if (baselineApy === undefined) return undefined;
+  return lastApy - baselineApy;
+}
+
 /** Derived here rather than in the contract, so the service stays a plain index. */
 export function trendFromSamples(samples: ValidatorEpochSample[]): ValidatorTrend {
   const ordered = [...samples].sort((a, b) => a.epochStartHeight - b.epochStartHeight);
   const first = ordered[0];
   const last = ordered.at(-1);
-  if (!first || !last) return { samples: ordered, observedEpochs: ordered.length };
+  if (!first || !last) return { samples: ordered, observedEpochs: ordered.length, netApyWindows: [] };
 
   const firstStake = BigInt(first.stakeYocto);
   const lastStake = BigInt(last.stakeYocto);
+  const fullWindowChange = (() => {
+    const lastApy = sampleNetApy(last);
+    const firstApy = sampleNetApy(first);
+    if (lastApy === undefined || firstApy === undefined) return undefined;
+    return lastApy - firstApy;
+  })();
   return {
     samples: ordered,
     observedEpochs: ordered.length,
     stakeChangePercent: firstStake === 0n ? undefined : Number(((lastStake - firstStake) * 10_000n) / firstStake) / 100,
     performanceChange: last.performancePercent - first.performancePercent,
     rankChange: first.rank - last.rank,
+    netApyWindows: [
+      ...TREND_WINDOWS.map(({ label, days }) => ({ label, change: netApyChangeOverDays(ordered, days) })),
+      { label: FULL_WINDOW_LABEL, change: fullWindowChange },
+    ],
   };
 }
 

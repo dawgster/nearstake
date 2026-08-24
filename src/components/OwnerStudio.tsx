@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BadgeCheck, Camera, LoaderCircle, Plus, ShieldCheck, Trash2, Video, X } from 'lucide-react';
+import { BadgeCheck, Camera, Check, Copy, LoaderCircle, Plus, ShieldCheck, Trash2, Video, X } from 'lucide-react';
 import { verifyNep413Signature } from 'near-kit';
 import { useNearWallet } from 'near-connect-hooks';
 import { useDialog } from '@/hooks/useDialog';
@@ -43,9 +43,23 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
   const [signing, setSigning] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [loadedExisting, setLoadedExisting] = useState(false);
   const durableProfiles = profileServiceConfigured();
   const { containerRef, initialFocusRef } = useDialog<HTMLElement>({ open, onClose });
+  const shareUrl = poolId && saved ? `${window.location.origin}/validator/${encodeURIComponent(poolId)}` : '';
+
+  const copyShareLink = async () => {
+    if (!shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      window.open(shareUrl, '_blank');
+      return;
+    }
+    setLinkCopied(true);
+    window.setTimeout(() => setLinkCopied(false), 2_000);
+  };
 
   const checkOwnership = async () => {
     setChecking(true);
@@ -205,6 +219,15 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
 
               {error && <div className="studio-error" role="alert">{error}</div>}
               {saved && <div className="studio-success"><BadgeCheck size={18} /> {durableProfiles ? 'Signed profile published by the profile service.' : 'Signed profile saved to this browser.'}</div>}
+              {saved && (
+                <div className="studio-share">
+                  <span>Send delegators straight to your profile:</span>
+                  <code>{shareUrl}</code>
+                  <button type="button" onClick={() => void copyShareLink()}>
+                    {linkCopied ? <Check size={15} /> : <Copy size={15} />} {linkCopied ? 'Copied' : 'Copy link'}
+                  </button>
+                </div>
+              )}
 
               <button className="primary-action" type="button" onClick={() => void proveAndSave()} disabled={!ownerId || signing}>
                 {signing ? <><LoaderCircle className="spin" size={18} /> Verifying signature…</> : <><ShieldCheck size={18} /> {signedAccountId ? 'Prove ownership & save' : 'Connect owner wallet'}</>}

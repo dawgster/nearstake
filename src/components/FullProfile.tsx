@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Heart, Play, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Check, Heart, Play, Share2, ShieldCheck, X } from 'lucide-react';
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
 import { useDialog } from '@/hooks/useDialog';
 import { compactStake } from '@/lib/allocation';
+import { formatFeeNote, formatNetApy, netApyPercent } from '@/lib/netApy';
 import { fetchValidatorTrend, validatorHistoryConfigured, type ValidatorTrend } from '@/lib/validatorHistory';
+import { InstantStake } from '@/components/InstantStake';
 import type { ProfileMedia, ValidatorProfile } from '@/types';
 
 interface FullProfileProps {
   validator?: ValidatorProfile;
+  /** Opened from a shared /validator/:id link — swap swipe decisions for instant staking. */
+  shared?: boolean;
   onClose: () => void;
   onDecision: (direction: 'left' | 'right') => void;
 }
@@ -17,7 +21,7 @@ interface DisplayMedia extends ProfileMedia {
   position?: number;
 }
 
-export function FullProfile({ validator, onClose, onDecision }: FullProfileProps) {
+export function FullProfile({ validator, shared, onClose, onDecision }: FullProfileProps) {
   const [mediaIndex, setMediaIndex] = useState(0);
   const media = useMemo<DisplayMedia[]>(() => {
     if (!validator) return [];
@@ -34,6 +38,7 @@ export function FullProfile({ validator, onClose, onDecision }: FullProfileProps
 
   useEffect(() => {
     setMediaIndex(0);
+    setShareLabel('Share');
   }, [validator?.accountId]);
 
   const onGalleryKey = useCallback((event: KeyboardEvent) => {
@@ -51,8 +56,31 @@ export function FullProfile({ validator, onClose, onDecision }: FullProfileProps
 
   const [trend, setTrend] = useState<ValidatorTrend>();
   const [trendState, setTrendState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [shareLabel, setShareLabel] = useState<'Share' | 'Copied'>('Share');
   const historyAvailable = validatorHistoryConfigured();
   const accountId = validator?.accountId;
+
+  const netApy = validator ? netApyPercent({ feePercent: validator.feePercent, performancePercent: validator.uptime }) : undefined;
+
+  const shareProfile = useCallback(async () => {
+    if (!validator) return;
+    const url = `${window.location.origin}/validator/${encodeURIComponent(validator.accountId)}`;
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: `${validator.accountId} on NearStake`, url });
+        return;
+      } catch {
+        // A dismissed native sheet falls through to the clipboard.
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareLabel('Copied');
+      window.setTimeout(() => setShareLabel('Share'), 2_000);
+    } catch {
+      window.open(url, '_blank');
+    }
+  }, [validator]);
 
   useEffect(() => {
     if (!accountId || !historyAvailable) {
@@ -132,6 +160,9 @@ export function FullProfile({ validator, onClose, onDecision }: FullProfileProps
                   <h3>{validator.tagline}</h3>
                 </div>
                 {validator.ownerVerified ? <span className="story-verified"><BadgeCheck size={17} /> {validator.profilePublication === 'remote' ? 'Published owner profile' : 'Owner proof · local'}</span> : <span className="story-verified chain"><ShieldCheck size={17} /> On-chain stats</span>}
+                <button className="share-profile" type="button" onClick={() => void shareProfile()}>
+                  {shareLabel === 'Copied' ? <Check size={15} /> : <Share2 size={15} />} {shareLabel} profile
+                </button>
               </div>
 
               <div className="full-stat-grid">
@@ -146,8 +177,12 @@ export function FullProfile({ validator, onClose, onDecision }: FullProfileProps
                     )}
                   </div>
                 </div>
+                <div>
+                  <span>Est. net APY</span>
+                  <strong>{formatNetApy(netApy)}</strong>
+                  <small className="fee-note">{formatFeeNote(validator.feePercent)} · after fees</small>
+                </div>
                 <div><span>Epoch performance</span><strong>{validator.uptime.toFixed(2)}%</strong><small>Blocks + chunks produced</small></div>
-                <div><span>Pool fee</span><strong>{validator.feePercent === undefined ? '—' : `${validator.feePercent.toFixed(1)}%`}</strong><small>On-chain reward fee</small></div>
               </div>
 
               <div className="story-section"><span>About</span><p>{validator.bio}</p></div>
@@ -176,18 +211,32 @@ export function FullProfile({ validator, onClose, onDecision }: FullProfileProps
                 ) : (trend?.observedEpochs ?? 0) < 2 ? (
                   <p>The index holds {trend?.observedEpochs ?? 0} epoch{trend?.observedEpochs === 1 ? '' : 's'} for this validator. Trends appear once it has recorded a second one.</p>
                 ) : (
-                  <div>
+                  <div className="scorecard-stats">
                     <span><small>Stake change</small><strong>{trend?.stakeChangePercent === undefined ? '—' : `${trend.stakeChangePercent >= 0 ? '+' : ''}${trend.stakeChangePercent.toFixed(2)}%`}</strong></span>
                     <span><small>Performance</small><strong>{trend?.performanceChange === undefined ? '—' : `${trend.performanceChange >= 0 ? '+' : ''}${trend.performanceChange.toFixed(2)} pp`}</strong></span>
                     <span><small>Rank movement</small><strong>{trend?.rankChange === undefined ? '—' : trend.rankChange === 0 ? 'Flat' : `${trend.rankChange > 0 ? '↑' : '↓'} ${Math.abs(trend.rankChange)}`}</strong></span>
                   </div>
                 )}
+                {trendState === 'ready' && trend && trend.netApyWindows.length > 0 && (
+                  <div className="scorecard-apy">
+                    {trend.netApyWindows.map((entry) => (
+                      <span key={entry.label}>
+                        <small>Est. net APY · {entry.label}</small>
+                        <strong>{entry.change === undefined ? '—' : `${entry.change >= 0 ? '+' : ''}${entry.change.toFixed(2)} pp`}</strong>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div className="profile-decisions">
-                <button className="profile-pass" type="button" onClick={() => onDecision('left')}><X size={22} /> Pass</button>
-                <button className="profile-like" type="button" onClick={() => onDecision('right')}><Heart size={20} fill="currentColor" /> Shortlist</button>
-              </div>
+              {shared ? (
+                <InstantStake accountId={validator.accountId} />
+              ) : (
+                <div className="profile-decisions">
+                  <button className="profile-pass" type="button" onClick={() => onDecision('left')}><X size={22} /> Pass</button>
+                  <button className="profile-like" type="button" onClick={() => onDecision('right')}><Heart size={20} fill="currentColor" /> Shortlist</button>
+                </div>
+              )}
             </section>
           </motion.article>
         </motion.div>

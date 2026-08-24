@@ -36,8 +36,8 @@ A service that reads the `validators` RPC once per epoch has the whole set, for 
 - `accountId` must echo the requested validator. The client rejects a mismatched response rather than attributing one validator's history to another.
 - `stakeYocto` is an exact integer string. It routinely exceeds `Number.MAX_SAFE_INTEGER`, and the client parses it as `bigint`; a JSON number here loses precision.
 - `samples` may be in any order; the client sorts by `epochStartHeight`. Samples that fail validation are dropped rather than rendered.
-- `limit` caps the returned window. The client asks for 30 (roughly 15 days at ~12-hour epochs).
-- Trend figures — stake change, performance change, rank movement — are derived client-side from the samples, so the service stays a plain index.
+- `limit` caps the returned window. The client asks for 90 (roughly 45 days at ~12-hour epochs), which keeps the profile's 30-day net-APY window fully populated once the index has been running for a month.
+- Trend figures — stake change, performance change, rank movement, and per-window net APY change — are derived client-side from the samples (including `feePercent` and `performancePercent` per sample), so the service stays a plain index.
 
 ## Service responsibilities
 

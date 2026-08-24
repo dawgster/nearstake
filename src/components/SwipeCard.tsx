@@ -3,6 +3,7 @@ import { motion, useMotionValue, useTransform } from 'motion/react';
 import { BadgeCheck, Heart, Info, MoveLeft, X } from 'lucide-react';
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
 import { compactStake } from '@/lib/allocation';
+import { formatFeeNote, formatNetApy, netApyPercent } from '@/lib/netApy';
 import type { ValidatorProfile } from '@/types';
 
 interface SwipeCardProps {
@@ -77,8 +78,12 @@ export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: 
 
         <div className="card-body">
           <div className="stat-row">
+            <div>
+              <span>Est. net APY</span>
+              <strong>{formatNetApy(netApyPercent({ feePercent: validator.feePercent, performancePercent: validator.uptime }))}</strong>
+              <small className="fee-note">{formatFeeNote(validator.feePercent)}</small>
+            </div>
             <div><span>Performance</span><strong>{validator.uptime.toFixed(2)}%</strong></div>
-            <div><span>Pool fee</span><strong>{validator.feePercent === undefined ? '—' : `${validator.feePercent.toFixed(1)}%`}</strong></div>
             <div className="stake-stat">
               <span>Current stake</span>
               <strong>{compactStake(validator.stakeYocto)} Ⓝ</strong>

@@ -40,5 +40,13 @@ export const GAS_RESERVE_YOCTO = 250000000000000000000000n;
 export const META_POOL_VOTE_CONTRACT = 'mpdao-vote.near';
 export const META_POOL_VALIDATOR_APP = 'metastaking.app';
 export const FASTNEAR_API = 'https://api.fastnear.com';
+/**
+ * Approximate gross protocol staking yield for NEAR, annualized. The protocol
+ * reward rate drifts with total stake (roughly 4.5-5.5% in 2026), so this is a
+ * deliberately round figure used to derive an estimated net APY per pool:
+ * base × (1 − fee) × performance. Every surface that shows it labels it as an
+ * estimate — it is not a promise of returns.
+ */
+export const PROTOCOL_BASE_APY_PERCENT = 4.6;
 export const PROFILE_API_BASE_URL = import.meta.env.VITE_PROFILE_API_BASE_URL?.replace(/\/$/, '') as string | undefined;
 export const VALIDATOR_HISTORY_API_BASE_URL = import.meta.env.VITE_VALIDATOR_HISTORY_API_BASE_URL?.replace(/\/$/, '') as string | undefined;

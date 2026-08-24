@@ -41,7 +41,7 @@ describe('trendFromSamples', () => {
   });
 
   it('reports nothing at all from an empty index', () => {
-    expect(trendFromSamples([])).toEqual({ samples: [], observedEpochs: 0 });
+    expect(trendFromSamples([])).toEqual({ samples: [], observedEpochs: 0, netApyWindows: [] });
   });
 
   it('does not divide by a zero starting stake', () => {
@@ -55,6 +55,29 @@ describe('trendFromSamples', () => {
       sample(2, { stakeYocto: '45000000000000000000000000000000' }),
     ]);
     expect(trend.stakeChangePercent).toBe(50);
+  });
+
+  it('tracks net APY change across the 7-day, 30-day and full windows', () => {
+    const trend = trendFromSamples([
+      sample(1, { feePercent: 10 }), // Jan 1
+      sample(2, { feePercent: 8 }), // Jan 2 — baseline for the 7-day window
+      sample(9, { feePercent: 5 }), // Jan 9 — newest sample
+    ]);
+    expect(trend.netApyWindows.map((entry) => entry.label)).toEqual(['7-day', '30-day', 'All indexed']);
+
+    const base = 4.6;
+    const apy = (feePercent: number) => base * (1 - feePercent / 100);
+    // The 7-day window opens on Jan 2, so its baseline is Jan 2's sample.
+    expect(trend.netApyWindows[0].change).toBeCloseTo(apy(5) * .99 - apy(8) * .99);
+    // The 30-day window opens in December; nothing indexed reaches that far back.
+    expect(trend.netApyWindows[1].change).toBeUndefined();
+    // The full window always compares the oldest and newest indexed epochs.
+    expect(trend.netApyWindows[2].change).toBeCloseTo(apy(5) * .99 - apy(10) * .99);
+  });
+
+  it('reports an undefined net APY change when fees were not indexed', () => {
+    const trend = trendFromSamples([sample(1), sample(2, { feePercent: 5 })]);
+    expect(trend.netApyWindows.every((entry) => entry.change === undefined)).toBe(true);
   });
 });
 
@@ -96,7 +119,7 @@ describe('fetchValidatorTrend', () => {
 
     const trend = await fetchValidatorTrend('aurora.poolv1.near');
     expect(trend).toMatchObject({ observedEpochs: 2, stakeChangePercent: 10, rankChange: 2 });
-    expect(fetchMock.mock.calls[0][0]).toBe(`${HISTORY_API}/v1/validators/aurora.poolv1.near/history?limit=30`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${HISTORY_API}/v1/validators/aurora.poolv1.near/history?limit=90`);
   });
 
   it('rejects a response for a different validator', async () => {

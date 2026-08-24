@@ -5,10 +5,10 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
 import { SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
-import { pathForView, viewFromPath } from '@/lib/navigation';
+import { pathForView, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
 import { clearSession, readSession, restoreDeckOrder, writeSession, type DiscoverySession } from '@/lib/session';
 import { addToShortlist, shortlistAtCapacity } from '@/lib/shortlist';
-import { fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
+import { fetchSharedValidator, fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
 import { dropLegacyLocalHistory } from '@/lib/validatorHistory';
 import type { DiscoveryView, SavedValidatorProfile, ValidatorFeed, ValidatorProfile } from '@/types';
 
@@ -42,12 +42,21 @@ const Home = () => {
   ));
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioInitialized, setStudioInitialized] = useState(false);
-  const [selectedProfile, setSelectedProfile] = useState<string>();
-  const [profileInitialized, setProfileInitialized] = useState(false);
+  const [selectedProfile, setSelectedProfile] = useState<string | undefined>(() => (
+    typeof window === 'undefined' ? undefined : validatorIdFromPath(window.location.pathname)
+  ));
+  const [profileInitialized, setProfileInitialized] = useState(() => Boolean(selectedProfile));
+  // Profiles opened from a share link trade the swipe decisions for an
+  // instant-stake panel; profiles opened from a card keep the dating flow.
+  const [sharedProfileOpen, setSharedProfileOpen] = useState(() => Boolean(selectedProfile));
+  const [sharedValidators, setSharedValidators] = useState<Record<string, ValidatorProfile>>({});
   const [announcement, setAnnouncement] = useState('');
 
   const closeStudio = useCallback(() => setStudioOpen(false), []);
-  const closeProfile = useCallback(() => setSelectedProfile(undefined), []);
+  const closeProfile = useCallback(() => {
+    setSelectedProfile(undefined);
+    setSharedProfileOpen(false);
+  }, []);
   const openStudio = useCallback(() => {
     setStudioInitialized(true);
     setStudioOpen(true);
@@ -55,6 +64,7 @@ const Home = () => {
   const openProfile = useCallback((accountId: string) => {
     setProfileInitialized(true);
     setSelectedProfile(accountId);
+    setSharedProfileOpen(false);
   }, []);
 
   const loadFeed = useCallback(async (resume?: DiscoverySession) => {
@@ -96,8 +106,11 @@ const Home = () => {
   const validatorsById = useMemo(() => {
     const map = new Map(validators.map((validator) => [validator.accountId, validator]));
     if (feed?.creatorValidator) map.set(feed.creatorValidator.accountId, feed.creatorValidator);
+    for (const shared of Object.values(sharedValidators)) {
+      if (!map.has(shared.accountId)) map.set(shared.accountId, shared);
+    }
     return map;
-  }, [feed?.creatorValidator, validators]);
+  }, [feed?.creatorValidator, sharedValidators, validators]);
 
   const matchedValidators = useMemo(
     () => likedIds.flatMap((accountId) => {
@@ -120,16 +133,38 @@ const Home = () => {
     });
   }, [currentIndex, feed, likedIds, passed, validators, view]);
 
-  // Keep the URL and the Back button in step with the view.
+  // Keep the URL and the Back button in step with the view. An open profile
+  // gets its own /validator/:id path so any profile is linkable and shareable.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    if (viewFromPath(window.location.pathname) !== view) {
-      window.history.pushState({ view }, '', pathForView(view));
+    const desiredPath = selectedProfile ? validatorPath(selectedProfile) : pathForView(view);
+    if (window.location.pathname !== desiredPath) {
+      window.history.pushState({ view, validator: selectedProfile }, '', desiredPath);
     }
-    const onPopState = () => setView(viewFromPath(window.location.pathname));
+    const onPopState = () => {
+      const sharedId = validatorIdFromPath(window.location.pathname);
+      setView(viewFromPath(window.location.pathname));
+      setSelectedProfile(sharedId);
+      setSharedProfileOpen(Boolean(sharedId));
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [view]);
+  }, [selectedProfile, view]);
+
+  // A share link may name a validator the deck never deals — capture-coalition
+  // pools are excluded from discovery, but their owners can still share. Fetch
+  // that one validator directly so the link always resolves.
+  useEffect(() => {
+    if (!selectedProfile || validatorsById.has(selectedProfile)) return undefined;
+    let cancelled = false;
+    fetchSharedValidator(selectedProfile)
+      .then((profile) => {
+        if (cancelled || !profile) return;
+        setSharedValidators((current) => ({ ...current, [profile.accountId]: profile }));
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [selectedProfile, validatorsById]);
 
   const addValidatorToShortlist = useCallback((accountId: string) => {
     setLikedIds((ids) => addToShortlist(ids, accountId));
@@ -426,6 +461,7 @@ const Home = () => {
           <ErrorBoundary label="The full profile" onReset={closeProfile}>
             <FullProfile
               validator={selectedProfile ? validatorsById.get(selectedProfile) : undefined}
+              shared={sharedProfileOpen}
               onClose={closeProfile}
               onDecision={(direction) => {
                 setSelectedProfile(undefined);

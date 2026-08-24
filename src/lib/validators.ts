@@ -263,6 +263,26 @@ export function fallbackValidatorFeed(): ValidatorFeed {
   };
 }
 
+interface ValidatorSetIndex {
+  allRanked: RpcValidator[];
+  rankByAccountId: Map<string, number>;
+  networkTotal: bigint;
+  capture33Count: number | undefined;
+  healthyPools: RpcValidator[];
+  eligibleTotal: bigint;
+}
+
+function indexValidatorSet(response: ValidatorsResponse, live: boolean): ValidatorSetIndex {
+  const allRanked = [...response.current_validators].sort(byStakeDescending);
+  // One pass instead of a findIndex per card.
+  const rankByAccountId = new Map(allRanked.map((validator, index) => [validator.account_id, index + 1]));
+  const networkTotal = totalStake(allRanked.map((validator) => validator.stake));
+  const capture33Count = live ? validatorsToReachStakeShare(allRanked.map((validator) => validator.stake)) : undefined;
+  const healthyPools = healthyPoolsByStake(excludeCaptureCoalition(allRanked, capture33Count));
+  const eligibleTotal = totalStake(healthyPools.map((validator) => validator.stake));
+  return { allRanked, rankByAccountId, networkTotal, capture33Count, healthyPools, eligibleTotal };
+}
+
 export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
   let response: ValidatorsResponse;
   let live = true;
@@ -273,21 +293,14 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
     response = { epoch_start_height: 207805934, current_validators: fallbackValidators };
   }
 
-  const allRanked = [...response.current_validators].sort(byStakeDescending);
-  // One pass instead of a findIndex per card.
-  const rankByAccountId = new Map(allRanked.map((validator, index) => [validator.account_id, index + 1]));
-  const networkTotal = totalStake(allRanked.map((validator) => validator.stake));
-  const capture33Count = live ? validatorsToReachStakeShare(allRanked.map((validator) => validator.stake)) : undefined;
-  const discoveryEligible = excludeCaptureCoalition(allRanked, capture33Count);
-  const healthyPools = healthyPoolsByStake(discoveryEligible);
-  const eligibleTotal = totalStake(healthyPools.map((validator) => validator.stake));
-  const candidates = candidatesAcrossStakeBands(healthyPools, eligibleTotal);
+  const { allRanked, rankByAccountId, networkTotal, capture33Count, healthyPools, eligibleTotal } = indexValidatorSet(response, live);
   let savedProfiles: Record<string, SavedValidatorProfile> = {};
   try {
     savedProfiles = await loadPublishedProfiles();
   } catch {
     savedProfiles = {};
   }
+  const candidates = candidatesAcrossStakeBands(healthyPools, eligibleTotal);
   const randomizedDeck = orderCandidatesAcrossStakeBands(candidates);
   const creatorSource = live ? allRanked.find((validator) => validator.account_id === CREATOR_POOL_ID && !validator.is_slashed) : undefined;
   // Banded against the same healthy-pool population as the deck, so the creator
@@ -338,6 +351,51 @@ export async function getPoolOwner(poolId: string) {
   const ownerId = await readOnlyNear.view<string>(poolId, 'get_owner_id', {});
   if (!ownerId) throw new Error('This account did not return a staking pool owner.');
   return ownerId;
+}
+
+/**
+ * Resolves one validator for a shared profile link, independent of the
+ * discovery deck. Unlike the deck it does not exclude the capture coalition —
+ * a large pool sharing its profile should still resolve, even though NearStake
+ * never deals its card. Returns undefined for anything that is not a live,
+ * compatible staking pool.
+ */
+export async function fetchSharedValidator(accountId: string): Promise<ValidatorProfile | undefined> {
+  let response: ValidatorsResponse;
+  try {
+    response = await readOnlyNear.rpc.call<ValidatorsResponse>('validators', [null]);
+  } catch {
+    return undefined;
+  }
+  const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal } = indexValidatorSet(response, true);
+  const target = allRanked.find((validator) => validator.account_id === accountId);
+  if (!target || target.is_slashed || !isPool(accountId)) return undefined;
+
+  let savedProfiles: Record<string, SavedValidatorProfile> = {};
+  try {
+    savedProfiles = await loadPublishedProfiles();
+  } catch {
+    savedProfiles = {};
+  }
+
+  let metadata: { ownerId: string; feePercent: number } | undefined;
+  try {
+    metadata = await getPoolMetadata(accountId);
+  } catch {
+    metadata = undefined;
+  }
+
+  const stakeAbove = healthyPools
+    .filter((pool) => byStakeDescending(pool, target) < 0)
+    .reduce((sum, pool) => sum + BigInt(pool.stake), 0n);
+  return toProfile(
+    target,
+    rankByAccountId.get(accountId) ?? 0,
+    bandForStakeShare(stakeAbove, eligibleTotal),
+    networkTotal,
+    metadata,
+    savedProfiles[accountId],
+  );
 }
 
 export { readOnlyNear };
