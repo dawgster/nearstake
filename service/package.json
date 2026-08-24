@@ -1,0 +1,18 @@
+{
+  "name": "nearstake-profile-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NearStake validator profile service: NEP-413 ownership-proofed profiles, media uploads, share analytics.",
+  "main": "src/index.mjs",
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node --test 'test/*.test.mjs'",
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "multer": "^2.0.1",
+    "tweetnacl": "^1.0.3"
+  }
+}

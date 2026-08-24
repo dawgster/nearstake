@@ -6,7 +6,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 
 export default [
-  { ignores: ['dist/**', '.agents/**', '.impeccable/**'] },
+  { ignores: ['dist/**', '.agents/**', '.impeccable/**', 'service/**'] },
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     languageOptions: {

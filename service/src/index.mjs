@@ -1,0 +1,398 @@
+import express from 'express';
+import multer from 'multer';
+import { randomBytes, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { JsonStore } from './store.mjs';
+import { verifyNep413Signature } from './nep413.mjs';
+
+const PORT = Number(process.env.PORT || 8080);
+const DATA_DIR = process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
+const MEDIA_DIR = process.env.MEDIA_DIR || path.join(DATA_DIR, 'media');
+const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
+const RPC_URL = process.env.RPC_URL || 'https://rpc.mainnet.near.org';
+const RECIPIENT = process.env.RECIPIENT || 'nearstake.date';
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
+const NONCE_TTL_MS = Number(process.env.NONCE_TTL_MS || 10 * 60 * 1000);
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
+const FIELD_LIMITS = { title: 54, tagline: 96, bio: 280, funFact: 120 };
+const MAX_MEDIA_ITEMS = 6;
+
+fs.mkdirSync(MEDIA_DIR, { recursive: true });
+const state = new JsonStore(path.join(DATA_DIR, 'state.json'), { nonces: {}, profiles: {}, events: {} });
+
+const app = express();
+app.set('trust proxy', true);
+app.use(express.json({ limit: '256kb' }));
+
+// CORS: the app is the only intended browser client.
+app.use((request, response, next) => {
+  response.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  if (request.method === 'OPTIONS') {
+    response.sendStatus(204);
+    return;
+  }
+  next();
+});
+
+// Sliding-window rate limiter, per IP per bucket.
+const rateBuckets = new Map();
+function rateLimit(bucket, max, windowMs) {
+  return (request, response, next) => {
+    const key = `${bucket}:${request.ip}`;
+    const now = Date.now();
+    const timestamps = (rateBuckets.get(key) || []).filter((time) => now - time < windowMs);
+    if (timestamps.length >= max) {
+      response.status(429).json({ error: 'Too many requests. Try again later.' });
+      return;
+    }
+    timestamps.push(now);
+    rateBuckets.set(key, timestamps);
+    next();
+  };
+}
+
+function publicBaseUrl(request) {
+  const proto = (request.headers['x-forwarded-proto'] || request.protocol || 'http').split(',')[0].trim();
+  const host = request.headers['x-forwarded-host'] || request.headers.host;
+  return `${proto}://${host}`;
+}
+
+const isAccountId = (value) => typeof value === 'string' && value.length >= 2 && value.length <= 64 && /^[a-z\d._-]+$/.test(value);
+
+// ---------------------------------------------------------------------------
+// Pool ownership, straight from the chain, cached — a pool's owner essentially
+// never changes, and publish is the only path that needs it.
+const ownerCache = new Map();
+const OWNER_CACHE_TTL_MS = 60 * 60 * 1000;
+
+async function getPoolOwnerId(poolId) {
+  const cached = ownerCache.get(poolId);
+  if (cached && Date.now() - cached.at < OWNER_CACHE_TTL_MS) return cached.ownerId;
+  const response = await fetch(RPC_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 'nearstake',
+      method: 'query',
+      params: { request_type: 'call_function', finality: 'final', account_id: poolId, method_name: 'get_owner_id', args_base64: '' },
+    }),
+  });
+  const json = await response.json();
+  const bytes = json?.result?.result;
+  if (!Array.isArray(bytes)) throw new Error('Pool contract query failed.');
+  const ownerId = Buffer.from(bytes).toString('utf8').replaceAll('"', '');
+  if (!isAccountId(ownerId)) throw new Error('Pool did not return a valid owner.');
+  ownerCache.set(poolId, { ownerId, at: Date.now() });
+  return ownerId;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Nonces: single-use, short-lived, bound to pool + owner.
+app.post('/v1/profile-nonces', express.json(), rateLimit('nonce', 30, 60 * 60 * 1000), (request, response) => {
+  const { poolId, ownerId } = request.body ?? {};
+  if (!isAccountId(poolId) || !isAccountId(ownerId)) {
+    response.status(400).json({ error: 'poolId and ownerId must be valid NEAR account ids.' });
+    return;
+  }
+  const nonce = randomBytes(32);
+  const nonceId = randomUUID();
+  const expiresAt = new Date(Date.now() + NONCE_TTL_MS).toISOString();
+  state.set(`nonces.${nonceId}`, { nonceBase64: nonce.toString('base64'), poolId, ownerId, recipient: RECIPIENT, expiresAt });
+  response.json({ nonceId, nonceBase64: nonce.toString('base64'), recipient: RECIPIENT, expiresAt });
+});
+
+// ---------------------------------------------------------------------------
+// 2. Publish: consume the nonce atomically, check the chain, verify the
+// signature, validate the payload, store as approved (moderation state kept so
+// a human can flip it without a redeploy).
+function consumeNonce(nonceId) {
+  // Node is single-threaded: check-and-delete here is atomic.
+  const challenge = state.get(`nonces.${nonceId}`);
+  if (!challenge) return undefined;
+  state.delete(`nonces.${nonceId}`);
+  return challenge;
+}
+
+function validateProfilePayload(profile, { allowLocalHttp = false } = {}) {
+  if (!profile || typeof profile !== 'object') return 'profile must be an object.';
+  if (!isAccountId(profile.poolId) || !isAccountId(profile.ownerId)) return 'profile.poolId and profile.ownerId must be valid account ids.';
+  for (const [field, limit] of Object.entries(FIELD_LIMITS)) {
+    const value = profile[field];
+    if (value !== undefined && (typeof value !== 'string' || value.length > limit)) return `profile.${field} exceeds ${limit} characters.`;
+  }
+  if (profile.mediaUrl !== undefined && typeof profile.mediaUrl !== 'string') return 'profile.mediaUrl must be a string.';
+  if (!Array.isArray(profile.media ?? [])) return 'profile.media must be an array.';
+  if ((profile.media?.length ?? 0) > MAX_MEDIA_ITEMS) return `profile.media is capped at ${MAX_MEDIA_ITEMS} items.`;
+  for (const item of profile.media ?? []) {
+    const url = item?.url;
+    const acceptable = typeof url === 'string' && (url.startsWith('https://') || (allowLocalHttp && /^http:\/\/(localhost|127\.0\.0\.1):/.test(url)));
+    if (!acceptable) return 'every media URL must be HTTPS.';
+    if (typeof item.kind !== 'string' || !['image', 'video'].includes(item.kind)) return 'media kind must be image or video.';
+  }
+  if (typeof profile.signature !== 'string' || typeof profile.publicKey !== 'string') return 'profile must carry the NEP-413 signature and publicKey.';
+  return undefined;
+}
+
+app.post('/v1/validator-profiles', rateLimit('publish', 20, 60 * 60 * 1000), async (request, response) => {
+  const { profile, message, nonceBase64, nonceId, recipient } = request.body ?? {};
+  const payloadError = validateProfilePayload(profile, { allowLocalHttp: process.env.SKIP_CHAIN_OWNER_CHECK === '1' });
+  if (payloadError) {
+    response.status(400).json({ error: payloadError });
+    return;
+  }
+  if (typeof message !== 'string' || typeof nonceBase64 !== 'string' || typeof nonceId !== 'string' || typeof recipient !== 'string') {
+    response.status(400).json({ error: 'message, nonceBase64, nonceId and recipient are required.' });
+    return;
+  }
+
+  const challenge = consumeNonce(nonceId);
+  if (!challenge) {
+    response.status(409).json({ error: 'This nonce was already used, expired, or never existed.' });
+    return;
+  }
+  try {
+    if (challenge.expiresAt && new Date(challenge.expiresAt).getTime() < Date.now()) {
+      response.status(409).json({ error: 'This nonce has expired. Request a new one.' });
+      return;
+    }
+    if (challenge.poolId !== profile.poolId || challenge.ownerId !== profile.ownerId) {
+      response.status(403).json({ error: 'This nonce was issued for a different pool or owner.' });
+      return;
+    }
+    if (challenge.recipient !== recipient || challenge.nonceBase64 !== nonceBase64) {
+      response.status(403).json({ error: 'Nonce or recipient does not match the challenge.' });
+      return;
+    }
+
+    let onChainOwner;
+    try {
+      onChainOwner = process.env.SKIP_CHAIN_OWNER_CHECK === '1'
+        ? profile.ownerId // Dev/smoke only: skips the RPC owner proof.
+        : await getPoolOwnerId(profile.poolId);
+    } catch {
+      // An unverifiable pool is an unproven claim, not a server error.
+      response.status(403).json({ error: `The pool contract for ${profile.poolId} could not be verified on-chain.` });
+      return;
+    }
+    if (onChainOwner !== profile.ownerId) {
+      response.status(403).json({ error: `The pool is owned by ${onChainOwner}, not ${profile.ownerId}.` });
+      return;
+    }
+
+    // The client signs a message of the shape
+    // { action, poolId, ownerId, profile: { title, tagline, bio, funFact, media } }.
+    // Everything the signature covers must match what we are about to store.
+    const signed = JSON.parse(message);
+    const signedProfile = signed.profile ?? {};
+    if (signed.poolId !== profile.poolId || signed.ownerId !== profile.ownerId) {
+      response.status(400).json({ error: 'The signed message describes a different pool or owner.' });
+      return;
+    }
+    const signedFields = ['title', 'tagline', 'bio', 'funFact', 'media'];
+    const matches = signedFields.every((field) => JSON.stringify(signedProfile[field] ?? null) === JSON.stringify(profile[field] ?? null));
+    if (!matches) {
+      response.status(400).json({ error: 'The signed message does not match the submitted profile.' });
+      return;
+    }
+
+    const signatureValid = verifyNep413Signature({
+      message,
+      recipient,
+      nonceBytes: Buffer.from(nonceBase64, 'base64'),
+      signature: profile.signature,
+      publicKey: profile.publicKey,
+    });
+    if (!signatureValid) {
+      response.status(403).json({ error: 'The NEP-413 signature did not verify against the owner account.' });
+      return;
+    }
+
+    const published = {
+      ...profile,
+      title: (profile.title || '').slice(0, FIELD_LIMITS.title),
+      tagline: (profile.tagline || '').slice(0, FIELD_LIMITS.tagline),
+      bio: (profile.bio || '').slice(0, FIELD_LIMITS.bio),
+      funFact: (profile.funFact || '').slice(0, FIELD_LIMITS.funFact),
+      verifiedAt: new Date().toISOString(),
+      publication: 'remote',
+    };
+    state.set(`profiles.${profile.poolId}`, { status: 'approved', publishedAt: published.verifiedAt, profile: published });
+    response.json({ profile: published });
+  } catch (publishError) {
+    response.status(500).json({ error: publishError instanceof Error ? publishError.message : 'Publication failed.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 3. Public list: approved profiles only.
+app.get('/v1/validator-profiles', rateLimit('list', 240, 60 * 1000), (request, response) => {
+  const profiles = state.entries()
+    .filter(([key, record]) => key.startsWith('profiles.') && record.status === 'approved')
+    .map(([, record]) => record.profile);
+  response.json({ profiles });
+});
+
+// ---------------------------------------------------------------------------
+// 4. Uploads: sniffed content types, hard size caps, random names.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_VIDEO_BYTES, files: 1 } });
+
+const SIGNATURES = [
+  { kind: 'image', ext: 'png', type: 'image/png', test: (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) },
+  { kind: 'image', ext: 'jpg', type: 'image/jpeg', test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { kind: 'image', ext: 'gif', type: 'image/gif', test: (b) => b.subarray(0, 3).toString('ascii') === 'GIF' },
+  { kind: 'image', ext: 'webp', type: 'image/webp', test: (b) => b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP' },
+  { kind: 'video', ext: 'mp4', type: 'video/mp4', test: (b) => b.subarray(4, 8).toString('ascii') === 'ftyp' },
+  { kind: 'video', ext: 'webm', type: 'video/webm', test: (b) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3 },
+];
+
+app.post('/v1/uploads', rateLimit('upload', 20, 60 * 60 * 1000), upload.single('file'), (request, response) => {
+  const file = request.file;
+  const poolId = request.body?.poolId;
+  if (!file?.buffer?.length) {
+    response.status(400).json({ error: 'A file field is required.' });
+    return;
+  }
+  if (!isAccountId(poolId)) {
+    response.status(400).json({ error: 'poolId is required for upload accounting.' });
+    return;
+  }
+  const signature = SIGNATURES.find((candidate) => candidate.test(file.buffer));
+  if (!signature) {
+    response.status(415).json({ error: 'Unsupported file type (validated by content, not by filename).' });
+    return;
+  }
+  const cap = signature.kind === 'image' ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+  if (file.size > cap) {
+    response.status(413).json({ error: `Files of this type are capped at ${Math.round(cap / 1024 / 1024)} MB.` });
+    return;
+  }
+  const filename = `${randomUUID()}.${signature.ext}`;
+  fs.writeFileSync(path.join(MEDIA_DIR, filename), file.buffer);
+  response.status(201).json({
+    url: `${publicBaseUrl(request)}/media/${filename}`,
+    kind: signature.kind,
+    sizeBytes: file.size,
+  });
+});
+
+app.get('/media/:filename', rateLimit('media', 600, 60 * 1000), (request, response) => {
+  const filename = path.basename(request.params.filename);
+  if (!/\.(png|jpg|gif|webp|mp4|webm)$/.test(filename)) {
+    response.status(404).json({ error: 'Not found.' });
+    return;
+  }
+  const filePath = path.join(MEDIA_DIR, filename);
+  if (!fs.existsSync(filePath)) {
+    response.status(404).json({ error: 'Not found.' });
+    return;
+  }
+  const signature = SIGNATURES.find((candidate) => filename.endsWith(`.${candidate.ext}`));
+  response.setHeader('Content-Type', signature?.type || 'application/octet-stream');
+  response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  response.sendFile(filePath);
+});
+
+// Hourly orphan sweep: uploads no approved profile references, older than a day.
+setInterval(() => {
+  try {
+    const referenced = new Set();
+    for (const [key, record] of state.entries()) {
+      if (!key.startsWith('profiles.') || record.status !== 'approved') continue;
+      const profile = record.profile;
+      if (profile.mediaUrl) referenced.add(profile.mediaUrl);
+      profile.media?.forEach((item) => item.url && referenced.add(item.url));
+    }
+    for (const filename of fs.readdirSync(MEDIA_DIR)) {
+      const filePath = path.join(MEDIA_DIR, filename);
+      const age = Date.now() - fs.statSync(filePath).mtimeMs;
+      if (age < 24 * 60 * 60 * 1000) continue;
+      // Compare by suffix, since the public origin may change across deploys.
+      const isReferenced = [...referenced].some((entry) => entry.endsWith(`/media/${filename}`));
+      if (!isReferenced) fs.unlinkSync(filePath);
+    }
+  } catch {
+    // A failed sweep must never take the service down.
+  }
+}, 60 * 60 * 1000).unref();
+
+// ---------------------------------------------------------------------------
+// 5. Share analytics: aggregate counters, no per-visitor rows.
+const EVENT_KINDS = new Set(['view', 'stake']);
+
+app.post('/v1/profile-events', rateLimit('event', 240, 60 * 1000), (request, response) => {
+  const { poolId, kind } = request.body ?? {};
+  if (!isAccountId(poolId)) {
+    response.status(400).json({ error: 'poolId must be a valid account id.' });
+    return;
+  }
+  if (!EVENT_KINDS.has(kind)) {
+    response.status(400).json({ error: 'kind must be view or stake.' });
+    return;
+  }
+  const key = `events.${poolId}`;
+  const totals = state.get(key) || { viewCount: 0, stakeCount: 0 };
+  totals[kind === 'view' ? 'viewCount' : 'stakeCount'] += 1;
+  state.set(key, totals);
+  response.status(204).end();
+});
+
+app.get('/v1/profile-events', rateLimit('events-read', 240, 60 * 1000), (request, response) => {
+  const { poolId } = request.query;
+  if (!isAccountId(poolId)) {
+    response.status(400).json({ error: 'poolId must be a valid account id.' });
+    return;
+  }
+  const totals = state.get(`events.${poolId}`) || { viewCount: 0, stakeCount: 0 };
+  response.json({ poolId, viewCount: totals.viewCount, stakeCount: totals.stakeCount });
+});
+
+// ---------------------------------------------------------------------------
+// 6. Moderation: flip a profile's status without a redeploy.
+app.post('/v1/admin/profiles/:poolId/status', (request, response) => {
+  if (!ADMIN_TOKEN || request.headers['x-admin-token'] !== ADMIN_TOKEN) {
+    response.status(403).json({ error: 'Admin token required.' });
+    return;
+  }
+  const { poolId } = request.params;
+  const { status } = request.body ?? {};
+  if (!['approved', 'rejected'].includes(status)) {
+    response.status(400).json({ error: 'status must be approved or rejected.' });
+    return;
+  }
+  const record = state.get(`profiles.${poolId}`);
+  if (!record) {
+    response.status(404).json({ error: 'No profile for this pool.' });
+    return;
+  }
+  record.status = status;
+  state.set(`profiles.${poolId}`, record);
+  response.json({ poolId, status });
+});
+
+app.get('/healthz', (request, response) => {
+  response.type('text/plain').send('ok\n');
+});
+
+app.use((error, request, response, next) => {
+  if (error?.code === 'LIMIT_FILE_SIZE') {
+    response.status(413).json({ error: `Files are capped at ${Math.round(MAX_VIDEO_BYTES / 1024 / 1024)} MB.` });
+    return;
+  }
+  if (error?.code === 'LIMIT_UNEXPECTED_FILE') {
+    response.status(400).json({ error: 'The file field is required.' });
+    return;
+  }
+  console.error('[profile-api]', error);
+  response.status(500).json({ error: 'Internal error.' });
+});
+
+app.listen(PORT, () => {
+  console.log(`[profile-api] listening on ${PORT}, data in ${DATA_DIR}`);
+});

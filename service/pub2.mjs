@@ -1,0 +1,13 @@
+import nacl from 'tweetnacl';
+import { nep413MessageHash, encodeBase58 } from './src/nep413.mjs';
+const BASE = 'http://localhost:8082';
+const POOL = 'smoke4.pool.near', OWNER = 'smoke-owner.near';
+const kp = nacl.sign.keyPair();
+const pk = 'ed25519:' + encodeBase58(kp.publicKey);
+const ch = await (await fetch(BASE + '/v1/profile-nonces', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ poolId: POOL, ownerId: OWNER }) })).json();
+const profile = { title: 'T', tagline: 'g', bio: 'b', funFact: 'f', media: [{ kind: 'image', url: 'https://x/y.png' }] };
+const message = JSON.stringify({ action: 'nearstake.validator-profile.claim.v1', poolId: POOL, ownerId: OWNER, profile });
+const sig = encodeBase58(nacl.sign.detached(nep413MessageHash({ message, recipient: ch.recipient, nonce: Buffer.from(ch.nonceBase64, 'base64') }), kp.secretKey));
+const res = await fetch(BASE + '/v1/validator-profiles', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ profile: { poolId: POOL, ownerId: OWNER, ...profile, signature: sig, publicKey: pk }, message, nonceBase64: ch.nonceBase64, nonceId: ch.nonceId, recipient: ch.recipient }) });
+console.log('status', res.status, JSON.stringify(await res.json()));
+process.exit(0);
