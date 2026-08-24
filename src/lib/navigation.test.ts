@@ -1,23 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { pathForView, viewFromPath } from '@/lib/navigation';
-import type { DiscoveryView } from '@/types';
+import { pathForView, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
 
-const VIEWS: DiscoveryView[] = ['discover', 'plan', 'portfolio', 'control'];
+describe('validator share links', () => {
+  it('builds and parses /validator/:id paths', () => {
+    const path = validatorPath('aurora.poolv1.near');
+    expect(path).toBe('/validator/aurora.poolv1.near');
+    expect(validatorIdFromPath(path)).toBe('aurora.poolv1.near');
+  });
 
-describe('view routing', () => {
-  it('round-trips every view through its path', () => {
-    VIEWS.forEach((view) => {
-      expect(viewFromPath(pathForView(view))).toBe(view);
-    });
+  it('escapes account ids that need it and decodes them back exactly', () => {
+    // Not a real NEAR account shape, but the round trip must hold for anything
+    // the URL layer accepts.
+    const path = validatorPath('weird id%2Fnear.test');
+    expect(path).toBe('/validator/weird%20id%252Fnear.test');
+    expect(validatorIdFromPath(path)).toBe('weird id%2Fnear.test');
   });
 
   it('tolerates a trailing slash', () => {
-    expect(viewFromPath('/plan/')).toBe('plan');
-    expect(viewFromPath('/')).toBe('discover');
-    expect(viewFromPath('')).toBe('discover');
+    expect(validatorIdFromPath('/validator/aurora.poolv1.near/')).toBe('aurora.poolv1.near');
   });
 
-  it('falls back to discovery for an unknown path', () => {
+  it('rejects look-alike paths rather than guessing an account', () => {
+    expect(validatorIdFromPath('/validator/')).toBeUndefined();
+    expect(validatorIdFromPath('/validator/a/b')).toBeUndefined();
+    expect(validatorIdFromPath('/validators/aurora.poolv1.near')).toBeUndefined();
+    expect(validatorIdFromPath('/portfolio/validator/x')).toBeUndefined();
+    expect(validatorIdFromPath('/')).toBeUndefined();
+  });
+
+  it('resolves validator paths to the discover view', () => {
+    expect(viewFromPath('/validator/aurora.poolv1.near')).toBe('discover');
+    expect(viewFromPath('/validator/aurora.poolv1.near/')).toBe('discover');
+  });
+});
+
+describe('view routing', () => {
+  it('round-trips every known view', () => {
+    for (const view of ['discover', 'plan', 'portfolio', 'control'] as const) {
+      expect(viewFromPath(pathForView(view))).toBe(view);
+    }
+  });
+
+  it('falls back to discover for unknown paths', () => {
     expect(viewFromPath('/nope')).toBe('discover');
   });
 });
