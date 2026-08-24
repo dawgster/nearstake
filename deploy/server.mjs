@@ -1,0 +1,151 @@
+// Dependency-free static server with one dynamic trick nginx could not do:
+// injecting per-validator Open Graph tags when a shared /validator/:id link is
+// unfurled by Twitter, Telegram, Discord and friends. Everything else behaves
+// like the nginx setup it replaces: immutable hashed assets that genuinely 404,
+// an SPA fallback for client-side routes, and the same security headers.
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+const PORT = Number(process.env.PORT || 8080);
+
+const CONTENT_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
+};
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+};
+
+// Account ids are lowercase hostnames; anything else is treated as no profile.
+const ACCOUNT_ID_PATTERN = /^[a-z\d_.-]{2,64}$/;
+const VALIDATOR_PATH = /^\/validator\/([^/]+)\/?$/;
+
+let shellHtml;
+async function loadShell() {
+  if (!shellHtml) shellHtml = await readFile(path.join(DIST, 'index.html'), 'utf8');
+  return shellHtml;
+}
+
+/** Replaces an existing meta tag carrying the key, or appends one before </head>. */
+function upsertMeta(html, keyAttribute, keyValue, replacement) {
+  const pattern = new RegExp(`<meta[^>]*\\s${keyAttribute}=["']${keyValue}["'][^>]*>`, 'i');
+  return pattern.test(html) ? html.replace(pattern, replacement) : html.replace('</head>', `${replacement}\n  </head>`);
+}
+
+/**
+ * The title/description/url are swapped for the validator; images stay the
+ * site card, since we have nothing better per pool today.
+ */
+function injectValidatorMeta(html, accountId) {
+  const escaped = accountId.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character]);
+  const url = `https://nearstake.date/validator/${encodeURIComponent(accountId)}`;
+  let output = html;
+  output = upsertMeta(output, 'property', 'og:url', `<meta property="og:url" content="${url}" />`);
+  output = upsertMeta(output, 'property', 'og:title', `<meta property="og:title" content="${escaped} on NearStake" />`);
+  output = upsertMeta(output, 'property', 'og:description', `<meta property="og:description" content="Meet ${escaped}: live performance, estimated net APY after fees, and instant staking — self-custodial, your wallet signs every stake." />`);
+  output = upsertMeta(output, 'name', 'twitter:title', `<meta name="twitter:title" content="${escaped} on NearStake" />`);
+  output = upsertMeta(output, 'name', 'twitter:description', `<meta name="twitter:description" content="Live stats, est. net APY after fees, and instant staking for ${escaped}." />`);
+  output = upsertMeta(output, 'rel', 'canonical', `<link rel="canonical" href="${url}" />`);
+  return output;
+}
+
+function send(response, status, body, headers) {
+  response.writeHead(status, { ...SECURITY_HEADERS, ...headers });
+  response.end(body);
+}
+
+async function sendFile(response, filePath, cacheControl) {
+  try {
+    const body = await readFile(filePath);
+    send(response, 200, body, {
+      'Content-Type': CONTENT_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+      'Cache-Control': cacheControl,
+    });
+  } catch {
+    send(response, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
+  }
+}
+
+async function resolveStatic(urlPath) {
+  const safePath = path.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, '');
+  const filePath = path.join(DIST, safePath);
+  if (!filePath.startsWith(DIST)) return undefined;
+  try {
+    const info = await stat(filePath);
+    if (info.isFile()) return filePath;
+  } catch {
+    // Falls through to the SPA branch.
+  }
+  return undefined;
+}
+
+const server = createServer(async (request, response) => {
+  const urlPath = new URL(request.url || '/', 'http://localhost').pathname;
+
+  if (urlPath === '/healthz') {
+    send(response, 200, 'ok\n', { 'Content-Type': 'text/plain; charset=utf-8' });
+    return;
+  }
+
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    send(response, 405, 'Method not allowed', { 'Content-Type': 'text/plain; charset=utf-8' });
+    return;
+  }
+
+  // Hashed build output must 404 when it is genuinely missing — falling back to
+  // index.html would serve HTML under a .js URL cached for a year.
+  if (urlPath.startsWith('/assets/')) {
+    await sendFile(response, path.join(DIST, urlPath.slice(1)), 'public, max-age=31536000, immutable');
+    return;
+  }
+
+  const sharedValidator = VALIDATOR_PATH.exec(urlPath);
+  if (sharedValidator && ACCOUNT_ID_PATTERN.test(sharedValidator[1])) {
+    try {
+      const shell = await loadShell();
+      send(response, 200, injectValidatorMeta(shell, sharedValidator[1]), {
+        'Content-Type': CONTENT_TYPES['.html'],
+        'Cache-Control': 'public, max-age=300',
+      });
+      return;
+    } catch {
+      // Shell missing means the build output is broken; fall through to a 500 below.
+      send(response, 500, 'Server error', { 'Content-Type': 'text/plain; charset=utf-8' });
+      return;
+    }
+  }
+
+  const staticFile = await resolveStatic(urlPath === '/' ? '/index.html' : urlPath);
+  if (staticFile) {
+    await sendFile(response, staticFile, 'no-cache');
+    return;
+  }
+
+  // Client-side routes (/plan, /portfolio, /control) have no file behind them.
+  try {
+    const shell = await loadShell();
+    send(response, 200, shell, { 'Content-Type': CONTENT_TYPES['.html'], 'Cache-Control': 'no-cache' });
+  } catch {
+    send(response, 500, 'Server error', { 'Content-Type': 'text/plain; charset=utf-8' });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`[nearstake] serving ${DIST} on port ${PORT}`);
+});
