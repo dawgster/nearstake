@@ -7,6 +7,7 @@ import { WalletButton } from '@/components/WalletButton';
 import { SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
 import { pathForView, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
 import { recordProfileEvent } from '@/lib/profileAnalytics';
+import { resolveProfileMedia } from '@/lib/profileRepository';
 import { clearSession, readSession, restoreDeckOrder, writeSession, type DiscoverySession } from '@/lib/session';
 import { addToShortlist, shortlistAtCapacity } from '@/lib/shortlist';
 import { fetchSharedValidator, fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
@@ -255,21 +256,25 @@ const Home = () => {
   }, []);
 
   const ownerProfileSaved = useCallback((profile: SavedValidatorProfile) => {
-    setFeed((current) => current ? {
-      ...current,
-      validators: current.validators.map((validator) => validator.accountId === profile.poolId ? {
-        ...validator,
-        title: profile.title,
-        tagline: profile.tagline,
-        bio: profile.bio,
-        funFact: profile.funFact,
-        mediaUrl: profile.mediaUrl || undefined,
-        mediaKind: profile.mediaKind,
-        media: profile.media,
-        ownerVerified: true,
-        profilePublication: profile.publication,
-      } : validator),
-    } : current);
+    // Local uploads arrive as idb:// keys; resolve them to blob URLs before
+    // the profile reaches the card renderers.
+    void resolveProfileMedia(profile).then((resolved) => {
+      setFeed((current) => current ? {
+        ...current,
+        validators: current.validators.map((validator) => validator.accountId === resolved.poolId ? {
+          ...validator,
+          title: resolved.title,
+          tagline: resolved.tagline,
+          bio: resolved.bio,
+          funFact: resolved.funFact,
+          mediaUrl: resolved.mediaUrl || undefined,
+          mediaKind: resolved.mediaKind,
+          media: resolved.media,
+          ownerVerified: true,
+          profilePublication: resolved.publication,
+        } : validator),
+      } : current);
+    });
   }, []);
 
   const studio = studioInitialized && (

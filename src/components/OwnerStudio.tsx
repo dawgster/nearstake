@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BadgeCheck, Camera, Check, Copy, LoaderCircle, Plus, ShieldCheck, Trash2, Video, X } from 'lucide-react';
+import { BadgeCheck, Camera, Check, Copy, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, Video, X } from 'lucide-react';
 import { verifyNep413Signature } from 'near-kit';
 import { useNearWallet } from 'near-connect-hooks';
 import { useDialog } from '@/hooks/useDialog';
+import { useDisplayableMediaUrl } from '@/hooks/useDisplayableMediaUrl';
 import { fetchProfileEventTotals, type ProfileEventTotals } from '@/lib/profileAnalytics';
 import { loadPublishedProfiles, profileServiceConfigured, publishValidatorProfile, requestProfileNonce } from '@/lib/profileRepository';
+import { putLocalMedia } from '@/lib/localMedia';
+import { uploadProfileMedia, validateMediaFile } from '@/lib/mediaUpload';
 import { getPoolOwner, readOnlyNear } from '@/lib/validators';
 import type { ProfileMedia, SavedValidatorProfile } from '@/types';
 
@@ -34,8 +37,7 @@ const newMediaRow = (media: ProfileMedia = { kind: 'image', url: '' }): MediaRow
   return { ...media, id: mediaRowId };
 };
 
-export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
-  const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
+export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
   const [poolId, setPoolId] = useState('');
   const [ownerId, setOwnerId] = useState('');
   const [fields, setFields] = useState(initialFields);
@@ -47,6 +49,9 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
   const [linkCopied, setLinkCopied] = useState(false);
   const [loadedExisting, setLoadedExisting] = useState(false);
   const [eventTotals, setEventTotals] = useState<ProfileEventTotals>();
+  const [uploadingIndex, setUploadingIndex] = useState<number>();
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState('');
   const durableProfiles = profileServiceConfigured();
   const { containerRef, initialFocusRef } = useDialog<HTMLElement>({ open, onClose });
   const shareUrl = poolId && saved ? `${window.location.origin}/validator/${encodeURIComponent(poolId)}` : '';
@@ -61,6 +66,32 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
     }
     setLinkCopied(true);
     window.setTimeout(() => setLinkCopied(false), 2_000);
+  };
+
+  const handleMediaFile = async (index: number, file: File | undefined) => {
+    if (!file) return;
+    setUploadError('');
+    try {
+      if (!ownerId || !poolId) throw new Error('Check your pool first so the upload is attached to it.');
+      const kind = validateMediaFile(file);
+      setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, kind } : entry)));
+
+      if (profileServiceConfigured()) {
+        setUploadingIndex(index);
+        setUploadProgress(0);
+        const uploaded = await uploadProfileMedia(file, poolId, (fraction) => setUploadProgress(fraction));
+        setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, url: uploaded.url, kind: uploaded.kind } : entry)));
+      } else {
+        // No service: the media lives in this browser next to the local profile.
+        const url = await putLocalMedia(file, poolId);
+        setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, url } : entry)));
+      }
+    } catch (uploadFailure) {
+      setUploadError(uploadFailure instanceof Error ? uploadFailure.message : 'The upload did not complete.');
+    } finally {
+      setUploadingIndex(undefined);
+      setUploadProgress(0);
+    }
   };
 
   const checkOwnership = async () => {
@@ -83,8 +114,9 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
       }
 
       // Pre-fill from the published profile so an update is an edit rather than
-      // retyping everything, including up to six media URLs.
-      const existing = await loadPublishedProfiles().then((profiles) => profiles[normalized]).catch(() => undefined);
+      // retyping everything, including up to six media URLs. Raw local media
+      // keys stay in the form; only the preview resolves them.
+      const existing = await loadPublishedProfiles({ resolveLocalMedia: false }).then((profiles) => profiles[normalized]).catch(() => undefined);
       if (existing) {
         setFields({
           title: existing.title || initialFields.title,
@@ -119,8 +151,13 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
     const profileMedia: ProfileMedia[] = media
       .filter((item) => item.url.trim())
       .map((item) => ({ kind: item.kind, url: item.url.trim() }));
-    if (profileMedia.some((item) => !/^https:\/\//i.test(item.url))) {
-      setError('Every media URL must use HTTPS.');
+    // Local `idb://` media is only meaningful without a profile service; the
+    // durable service needs real HTTPS URLs it can serve to everyone.
+    const invalidMedia = profileMedia.find((item) => (item.url.startsWith('idb://') ? durableProfiles : !/^https:\/\//i.test(item.url)));
+    if (invalidMedia) {
+      setError(durableProfiles
+        ? 'Every media URL must use HTTPS when the profile service is connected.'
+        : 'Uploaded media only works in local profile mode. Paste an HTTPS URL for the durable service.');
       return;
     }
 
@@ -210,7 +247,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
               <label>One fun fact<input value={fields.funFact} onChange={(event) => setFields({ ...fields, funFact: event.target.value })} placeholder="Our failover node has a better sleep schedule than we do." maxLength={120} /></label>
 
               <div className="gallery-heading">
-                <div><span>Profile gallery</span><small>Up to 6 swipeable photos or videos</small></div>
+                <div><span>Profile gallery</span><small>Up to 6 swipeable photos or videos — upload a file or paste an HTTPS URL</small></div>
                 {media.length < 6 && <button type="button" onClick={() => setMedia((items) => [...items, newMediaRow()])}><Plus size={14} /> Add media</button>}
               </div>
               <div className="media-list">
@@ -219,18 +256,31 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
                     <div className="media-kind">
                       <button className={item.kind === 'image' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'image' } : entry))}><Camera size={15} /> Photo</button>
                       <button className={item.kind === 'video' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'video' } : entry))}><Video size={15} /> Video</button>
+                      <label className={`media-upload${uploadingIndex === index ? ' busy' : ''}`}>
+                        <input
+                          type="file"
+                          hidden
+                          accept={item.kind === 'video' ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp,image/gif'}
+                          onChange={(event) => {
+                            void handleMediaFile(index, event.target.files?.[0]);
+                            event.target.value = '';
+                          }}
+                        />
+                        {uploadingIndex === index ? <><LoaderCircle className="spin" size={13} /> {Math.round(uploadProgress * 100)}%</> : <><Upload size={13} /> Upload</>}
+                      </label>
                     </div>
-                    <input aria-label={`Profile media URL ${index + 1}`} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://…" />
+                    <input aria-label={`Profile media URL ${index + 1}`} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
                     {media.length > 1 && <button className="remove-media" type="button" onClick={() => setMedia((items) => items.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove media ${index + 1}`}><Trash2 size={15} /></button>}
                   </div>
                 ))}
               </div>
+              {uploadError && <div className="studio-error" role="alert">{uploadError}</div>}
 
-              {media.some((item) => item.url && /^https:\/\//i.test(item.url)) && (
+              {media.some((item) => item.url && (item.url.startsWith('https://') || item.url.startsWith('idb://'))) && (
                 <div className="media-previews">
-                  {media.filter((item) => item.url && /^https:\/\//i.test(item.url)).map((item, index) => (
+                  {media.filter((item) => item.url && (item.url.startsWith('https://') || item.url.startsWith('idb://'))).map((item, index) => (
                     <div className="media-preview" key={`${item.url}-${index}`}>
-                      {item.kind === 'image' ? <img src={item.url} alt={`Profile preview ${index + 1}`} /> : <video src={item.url} controls muted />}
+                      <MediaPreview item={item} index={index} />
                     </div>
                   ))}
                 </div>
@@ -257,4 +307,11 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
       )}
     </AnimatePresence>
   );
+}
+
+function MediaPreview({ item, index }: { item: ProfileMedia; index: number }) {
+  const url = useDisplayableMediaUrl(item.url);
+  return item.kind === 'image'
+    ? <img src={url} alt={`Profile preview ${index + 1}`} />
+    : <video src={url} controls muted />;
 }

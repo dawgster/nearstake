@@ -1,5 +1,6 @@
 import { generateNonce } from 'near-kit';
 import { PROFILE_API_BASE_URL, PROFILE_RECIPIENT } from '@/config';
+import { isLocalMediaUrl, pruneLocalMedia, resolveLocalMediaUrl } from '@/lib/localMedia';
 import type { MediaKind, ProfileMedia, SavedValidatorProfile } from '@/types';
 
 const PROFILE_STORAGE_KEY = 'nearstake:validator-profiles:v1';
@@ -35,17 +36,19 @@ function base64ToBytes(value: string) {
 // Mirrors the limits the owner studio enforces before signing. Anything read
 // back — from a profile service or from this browser's own storage — is
 // untrusted input that ends up in `<video src>` and `background-image`, so it
-// gets the same checks on the way in as it got on the way out.
+// gets the same checks on the way in as it got on the way out. `idb://` URLs
+// are the local media store's own scheme and only ever come from this browser.
 const FIELD_LIMITS = { title: 54, tagline: 96, bio: 280, funFact: 120 } as const;
 const MAX_MEDIA_ITEMS = 6;
 const MAX_URL_LENGTH = 2048;
 
-function cleanText(value: unknown, limit: number) {
-  return typeof value === 'string' ? value.slice(0, limit) : '';
+function isDisplayableMediaUrl(url: unknown): url is string {
+  return typeof url === 'string' && url.length <= MAX_URL_LENGTH
+    && (/^https:\/\//i.test(url) || isLocalMediaUrl(url));
 }
 
-function isDisplayableMediaUrl(url: unknown): url is string {
-  return typeof url === 'string' && url.length <= MAX_URL_LENGTH && /^https:\/\//i.test(url);
+function cleanText(value: unknown, limit: number) {
+  return typeof value === 'string' ? value.slice(0, limit) : '';
 }
 
 function cleanMedia(value: unknown): ProfileMedia[] {
@@ -109,10 +112,34 @@ function saveLocalProfile(profile: SavedValidatorProfile) {
   } catch {
     throw new Error('This browser could not store the profile. Free up site storage and sign again.');
   }
+  // Local uploads live in IndexedDB; drop anything this profile no longer
+  // references so replaced galleries do not pile up as orphans.
+  void pruneLocalMedia(profile.poolId, [profile.mediaUrl, ...(profile.media?.map((item) => item.url) ?? [])]).catch(() => undefined);
 }
 
-export async function loadPublishedProfiles(): Promise<Record<string, SavedValidatorProfile>> {
-  if (!PROFILE_API_BASE_URL) return loadLocalProfiles();
+/**
+ * Resolves the local media store's `idb://` references into blob object URLs a
+ * renderer can actually load. Remote HTTPS URLs pass through untouched.
+ */
+export async function resolveProfileMedia<T extends { mediaUrl?: string; media?: ProfileMedia[] }>(profile: T): Promise<T> {
+  const resolve = (url: string) => (isLocalMediaUrl(url) ? resolveLocalMediaUrl(url) : Promise.resolve(url));
+  const [mediaUrl, media] = await Promise.all([
+    profile.mediaUrl ? resolve(profile.mediaUrl) : Promise.resolve(profile.mediaUrl),
+    profile.media ? Promise.all(profile.media.map(async (item) => ({ ...item, url: await resolve(item.url) }))) : Promise.resolve(profile.media),
+  ]);
+  return { ...profile, mediaUrl, media };
+}
+
+export async function loadPublishedProfiles({ resolveLocalMedia = true }: { resolveLocalMedia?: boolean } = {}): Promise<Record<string, SavedValidatorProfile>> {
+  if (!PROFILE_API_BASE_URL) {
+    const profiles = loadLocalProfiles();
+    if (resolveLocalMedia) {
+      await Promise.all(Object.keys(profiles).map(async (poolId) => {
+        profiles[poolId] = await resolveProfileMedia(profiles[poolId]);
+      }));
+    }
+    return profiles;
+  }
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 5_000);
   try {

@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { loadLocalProfiles, sanitizeProfile } from '@/lib/profileRepository';
+import { describe, expect, it, vi } from 'vitest';
+import { loadLocalProfiles, loadPublishedProfiles, sanitizeProfile } from '@/lib/profileRepository';
+
+vi.mock('@/lib/localMedia', () => ({
+  isLocalMediaUrl: (url: string) => url.startsWith('idb://'),
+  resolveLocalMediaUrl: vi.fn(async (url: string) => url.replace('idb://', 'blob:mock/')),
+  pruneLocalMedia: vi.fn(async () => undefined),
+}));
 
 const valid = {
   poolId: 'aurora.poolv1.near',
@@ -72,6 +78,19 @@ describe('sanitizeProfile', () => {
   it('never reports a locally stored profile as remotely published', () => {
     expect(sanitizeProfile({ ...valid, publication: 'something-else' })?.publication).toBe('local');
   });
+
+  it('keeps the local media store scheme alongside HTTPS', () => {
+    const clean = sanitizeProfile({
+      ...valid,
+      mediaUrl: 'idb://aurora.poolv1.near:one',
+      media: [
+        { kind: 'image', url: 'idb://aurora.poolv1.near:one' },
+        { kind: 'image', url: 'blob:https://nearstake.date/deadbeef' },
+      ],
+    });
+    expect(clean?.mediaUrl).toBe('idb://aurora.poolv1.near:one');
+    expect(clean?.media).toEqual([{ kind: 'image', url: 'idb://aurora.poolv1.near:one' }]);
+  });
 });
 
 describe('loadLocalProfiles', () => {
@@ -87,5 +106,32 @@ describe('loadLocalProfiles', () => {
   it('returns nothing for unparsable storage', () => {
     localStorage.setItem('nearstake:validator-profiles:v1', '{{{');
     expect(loadLocalProfiles()).toEqual({});
+  });
+});
+
+describe('loadPublishedProfiles in local mode', () => {
+  it('resolves idb:// media to displayable blob URLs for rendering', async () => {
+    localStorage.setItem('nearstake:validator-profiles:v1', JSON.stringify({
+      'aurora.poolv1.near': { ...valid, mediaUrl: 'idb://aurora.poolv1.near:one', media: [{ kind: 'image', url: 'idb://aurora.poolv1.near:one' }] },
+    }));
+
+    const profiles = await loadPublishedProfiles();
+    expect(profiles['aurora.poolv1.near']?.mediaUrl).toBe('blob:mock/aurora.poolv1.near:one');
+    expect(profiles['aurora.poolv1.near']?.media?.[0].url).toBe('blob:mock/aurora.poolv1.near:one');
+  });
+
+  it('leaves raw idb:// keys in place when asked, so the studio can re-edit them', async () => {
+    localStorage.setItem('nearstake:validator-profiles:v1', JSON.stringify({
+      'aurora.poolv1.near': { ...valid, mediaUrl: 'idb://aurora.poolv1.near:one' },
+    }));
+
+    const profiles = await loadPublishedProfiles({ resolveLocalMedia: false });
+    expect(profiles['aurora.poolv1.near']?.mediaUrl).toBe('idb://aurora.poolv1.near:one');
+  });
+
+  it('passes HTTPS media through untouched', async () => {
+    localStorage.setItem('nearstake:validator-profiles:v1', JSON.stringify({ 'aurora.poolv1.near': valid }));
+    const profiles = await loadPublishedProfiles();
+    expect(profiles['aurora.poolv1.near']?.mediaUrl).toBe(valid.mediaUrl);
   });
 });
