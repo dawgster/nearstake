@@ -1,7 +1,8 @@
 import { useRef } from 'react';
 import { motion, useMotionValue, useTransform } from 'motion/react';
-import { BadgeCheck, Heart, Info, MoveLeft, X } from 'lucide-react';
+import { BadgeCheck, Check, Heart, Info, MoveLeft, Share2, X } from 'lucide-react';
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
+import { useShareProfile } from '@/hooks/useShareProfile';
 import { compactStake } from '@/lib/allocation';
 import { formatFeeNote, formatNetApy, netApyPercent } from '@/lib/netApy';
 import type { ValidatorProfile } from '@/types';
@@ -15,6 +16,7 @@ interface SwipeCardProps {
 
 export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: SwipeCardProps) {
   const dragged = useRef(false);
+  const { label: shareLabel, share } = useShareProfile(validator.accountId);
   const x = useMotionValue(0);
   const rotate = useTransform(x, [-240, 0, 240], [-11, 0, 11]);
   const likeOpacity = useTransform(x, [40, 130], [0, 1]);
@@ -101,9 +103,14 @@ export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: 
             <p>{validator.bio}</p>
           </div>
 
-          <button className="details-toggle" type="button" onClick={onOpenProfile}>
-            <Info size={15} /> Open full profile
-          </button>
+          <div className="card-actions">
+            <button className="details-toggle" type="button" onClick={onOpenProfile}>
+              <Info size={15} /> Open full profile
+            </button>
+            <button className="details-toggle share-toggle" type="button" onClick={() => void share()}>
+              {shareLabel === 'Copied' ? <Check size={15} /> : <Share2 size={15} />} {shareLabel}
+            </button>
+          </div>
         </div>
       </motion.article>
 

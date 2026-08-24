@@ -177,6 +177,8 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .profile-details dt { font-family: var(--mono); font-size: 10px; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
 .profile-details dd { margin: 0; font-size: 11px; line-height: 1.25; }
 .details-toggle { display: flex; align-items: center; gap: 6px; width: fit-content; min-height: 44px; padding: 4px 0; border: 0; background: transparent; font-size: 11px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.card-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.card-actions .details-toggle { flex: none; }
 .swipe-stamp { position: absolute; z-index: 6; top: 82px; border: 3px solid; padding: 6px 10px; font-weight: 800; font-size: 22px; letter-spacing: .04em; border-radius: 7px; transform: rotate(-10deg); }
 .stamp-like { right: 24px; color: #7bea8e; }
 .stamp-pass { left: 24px; color: #ff695b; transform: rotate(10deg); }

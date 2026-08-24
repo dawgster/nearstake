@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, BadgeCheck, Check, Heart, Play, Share2, ShieldCheck, X } from 'lucide-react';
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
 import { useDialog } from '@/hooks/useDialog';
+import { useShareProfile } from '@/hooks/useShareProfile';
 import { compactStake } from '@/lib/allocation';
 import { formatFeeNote, formatNetApy, netApyPercent } from '@/lib/netApy';
 import { fetchValidatorTrend, validatorHistoryConfigured, type ValidatorTrend } from '@/lib/validatorHistory';
@@ -38,7 +39,6 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
 
   useEffect(() => {
     setMediaIndex(0);
-    setShareLabel('Share');
   }, [validator?.accountId]);
 
   const onGalleryKey = useCallback((event: KeyboardEvent) => {
@@ -56,35 +56,16 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
 
   const [trend, setTrend] = useState<ValidatorTrend>();
   const [trendState, setTrendState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [shareLabel, setShareLabel] = useState<'Share' | 'Copied'>('Share');
   const historyAvailable = validatorHistoryConfigured();
   const accountId = validator?.accountId;
+  // The hook resets its label when the account changes.
+  const { label: shareLabel, share: shareProfile } = useShareProfile(accountId);
 
   const netApy = validator ? netApyPercent({
     feePercent: validator.feePercent,
     performancePercent: validator.uptime,
     rewardApyPercent: validator.rewardApyPercent,
   }) : undefined;
-
-  const shareProfile = useCallback(async () => {
-    if (!validator) return;
-    const url = `${window.location.origin}/validator/${encodeURIComponent(validator.accountId)}`;
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: `${validator.accountId} on NearStake`, url });
-        return;
-      } catch {
-        // A dismissed native sheet falls through to the clipboard.
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      setShareLabel('Copied');
-      window.setTimeout(() => setShareLabel('Share'), 2_000);
-    } catch {
-      window.open(url, '_blank');
-    }
-  }, [validator]);
 
   useEffect(() => {
     if (!accountId || !historyAvailable) {
