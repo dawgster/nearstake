@@ -72,9 +72,10 @@ export async function measureEpochsPerYear(epochStartHeight: number): Promise<nu
   }
   let measured: number | undefined;
   try {
+    // rpc.call takes the JSON-RPC params object directly for `block`.
     const [currentBlock, previousBlock] = await Promise.all([
-      readOnlyNear.rpc.call<BlockResponse>('block', [{ block_id: epochStartHeight }]),
-      readOnlyNear.rpc.call<BlockResponse>('block', [{ block_id: epochStartHeight - BLOCKS_PER_EPOCH }]),
+      readOnlyNear.rpc.call<BlockResponse>('block', { block_id: epochStartHeight }),
+      readOnlyNear.rpc.call<BlockResponse>('block', { block_id: epochStartHeight - BLOCKS_PER_EPOCH }),
     ]);
     const seconds = Number(BigInt(currentBlock.header.timestamp) - BigInt(previousBlock.header.timestamp)) / 1e9;
     if (Number.isFinite(seconds) && seconds > 0) measured = 365 * 24 * 60 * 60 / seconds;

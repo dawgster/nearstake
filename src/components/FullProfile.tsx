@@ -174,6 +174,10 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
                 <div><span>Epoch performance</span><strong>{validator.uptime.toFixed(2)}%</strong><small>Blocks + chunks produced</small></div>
               </div>
 
+              {/* On a shared visit the stake panel is the point of the page —
+              it leads, ahead of the story sections. */}
+              {shared && <InstantStake accountId={validator.accountId} />}
+
               <div className="story-section"><span>About</span><p>{validator.bio}</p></div>
               <div className="story-split">
                 <div className="story-section"><span>Fun fact</span><p>{validator.funFact}</p></div>
@@ -218,9 +222,7 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
                 )}
               </div>
 
-              {shared ? (
-                <InstantStake accountId={validator.accountId} />
-              ) : (
+              {!shared && (
                 <div className="profile-decisions">
                   <button className="profile-pass" type="button" onClick={() => onDecision('left')}><X size={22} /> Pass</button>
                   <button className="profile-like" type="button" onClick={() => onDecision('right')}><Heart size={20} fill="currentColor" /> Shortlist</button>
