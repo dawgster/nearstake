@@ -26,7 +26,7 @@ FROM node:22-alpine
 
 WORKDIR /app
 COPY --from=build /app/dist ./dist
-COPY deploy/server.mjs ./deploy/server.mjs
+COPY deploy/server.mjs deploy/og-image.mjs ./deploy/
 
 USER node
 

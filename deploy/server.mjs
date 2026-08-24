@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderValidatorCard } from './og-image.mjs';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const PORT = Number(process.env.PORT || 8080);
@@ -33,6 +34,16 @@ const SECURITY_HEADERS = {
 // Account ids are lowercase hostnames; anything else is treated as no profile.
 const ACCOUNT_ID_PATTERN = /^[a-z\d_.-]{2,64}$/;
 const VALIDATOR_PATH = /^\/validator\/([^/]+)\/?$/;
+const OG_IMAGE_PATH = /^\/og\/([a-z\d_.-]{2,64})\.png$/;
+
+// Generated cards are deterministic per account — render each once, then reuse.
+const ogImageCache = new Map();
+
+function requestOrigin(request) {
+  const proto = (request.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const host = request.headers['x-forwarded-host'] || request.headers.host || 'localhost';
+  return `${proto}://${host}`;
+}
 
 let shellHtml;
 async function loadShell() {
@@ -47,20 +58,25 @@ function upsertMeta(html, keyAttribute, keyValue, replacement) {
 }
 
 /**
- * The title/description/url are swapped for the validator; images stay the
- * site card, since we have nothing better per pool today.
+ * The title/description/url are swapped for the validator, and the image gets
+ * a per-account generated card (absolute URL — crawlers require one).
  */
-function injectValidatorMeta(html, accountId) {
+function injectValidatorMeta(html, accountId, origin) {
   const escaped = accountId.replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[character]);
-  const url = `https://nearstake.date/validator/${encodeURIComponent(accountId)}`;
+  const url = `${origin}/validator/${encodeURIComponent(accountId)}`;
+  const image = `${origin}/og/${encodeURIComponent(accountId)}.png`;
+  const alt = `NearStake card for ${escaped}.`;
   let output = html;
   output = upsertMeta(output, 'property', 'og:url', `<meta property="og:url" content="${url}" />`);
   output = upsertMeta(output, 'property', 'og:title', `<meta property="og:title" content="${escaped} on NearStake" />`);
   output = upsertMeta(output, 'property', 'og:description', `<meta property="og:description" content="Meet ${escaped}: live performance, estimated net APY after fees, and instant staking — self-custodial, your wallet signs every stake." />`);
+  output = upsertMeta(output, 'property', 'og:image', `<meta property="og:image" content="${image}" />`);
+  output = upsertMeta(output, 'property', 'og:image:alt', `<meta property="og:image:alt" content="${alt}" />`);
   output = upsertMeta(output, 'name', 'twitter:title', `<meta name="twitter:title" content="${escaped} on NearStake" />`);
   output = upsertMeta(output, 'name', 'twitter:description', `<meta name="twitter:description" content="Live stats, est. net APY after fees, and instant staking for ${escaped}." />`);
+  output = upsertMeta(output, 'name', 'twitter:image', `<meta name="twitter:image" content="${image}" />`);
   output = upsertMeta(output, 'rel', 'canonical', `<link rel="canonical" href="${url}" />`);
   return output;
 }
@@ -115,11 +131,29 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  const ogImage = OG_IMAGE_PATH.exec(urlPath);
+  if (ogImage) {
+    const accountId = ogImage[1];
+    let card = ogImageCache.get(accountId);
+    if (!card) {
+      card = renderValidatorCard(accountId);
+      ogImageCache.set(accountId, card);
+    }
+    send(response, 200, card, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+    return;
+  }
+
+  // Anything else under /og/ has no image behind it — 404, never the app shell.
+  if (urlPath.startsWith('/og/')) {
+    send(response, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
+    return;
+  }
+
   const sharedValidator = VALIDATOR_PATH.exec(urlPath);
   if (sharedValidator && ACCOUNT_ID_PATTERN.test(sharedValidator[1])) {
     try {
       const shell = await loadShell();
-      send(response, 200, injectValidatorMeta(shell, sharedValidator[1]), {
+      send(response, 200, injectValidatorMeta(shell, sharedValidator[1], requestOrigin(request)), {
         'Content-Type': CONTENT_TYPES['.html'],
         'Cache-Control': 'public, max-age=300',
       });
