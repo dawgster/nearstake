@@ -10,7 +10,28 @@ import { verifyNep413Signature } from './nep413.mjs';
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const MEDIA_DIR = process.env.MEDIA_DIR || path.join(DATA_DIR, 'media');
-const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || '*').split(',').map((origin) => origin.trim());
+
+// CORS: the app is the only intended browser client. ALLOWED_ORIGIN accepts a
+// comma-separated list (custom domain + deployment URL) or * for development.
+app.use((request, response, next) => {
+  const origin = request.headers.origin;
+  const allowed = ALLOWED_ORIGINS.includes('*')
+    ? '*'
+    : (origin && ALLOWED_ORIGINS.includes(origin) ? origin : undefined);
+  if (allowed) {
+    response.setHeader('Access-Control-Allow-Origin', allowed);
+    response.setHeader('Vary', 'Origin');
+  }
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  if (request.method === 'OPTIONS') {
+    response.sendStatus(204);
+    return;
+  }
+  next();
+});
 const RPC_URL = process.env.RPC_URL || 'https://rpc.mainnet.near.org';
 const RECIPIENT = process.env.RECIPIENT || 'nearstake.date';
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
@@ -27,19 +48,6 @@ const state = new JsonStore(path.join(DATA_DIR, 'state.json'), { nonces: {}, pro
 const app = express();
 app.set('trust proxy', true);
 app.use(express.json({ limit: '256kb' }));
-
-// CORS: the app is the only intended browser client.
-app.use((request, response, next) => {
-  response.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
-  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  response.setHeader('X-Content-Type-Options', 'nosniff');
-  if (request.method === 'OPTIONS') {
-    response.sendStatus(204);
-    return;
-  }
-  next();
-});
 
 // Sliding-window rate limiter, per IP per bucket.
 const rateBuckets = new Map();
