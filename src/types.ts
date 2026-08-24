@@ -16,6 +16,12 @@ export interface ValidatorProfile {
   rank: number;
   uptime: number;
   feePercent?: number;
+  /**
+   * Gross annualized yield from the rewards the protocol actually paid this
+   * validator for the previous epoch, when the RPC exposes them. The estimated
+   * net APY is derived from this instead of the network-average fallback.
+   */
+  rewardApyPercent?: number;
   blocksProduced: number;
   blocksExpected: number;
   chunksProduced: number;

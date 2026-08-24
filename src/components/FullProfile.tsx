@@ -60,7 +60,11 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
   const historyAvailable = validatorHistoryConfigured();
   const accountId = validator?.accountId;
 
-  const netApy = validator ? netApyPercent({ feePercent: validator.feePercent, performancePercent: validator.uptime }) : undefined;
+  const netApy = validator ? netApyPercent({
+    feePercent: validator.feePercent,
+    performancePercent: validator.uptime,
+    rewardApyPercent: validator.rewardApyPercent,
+  }) : undefined;
 
   const shareProfile = useCallback(async () => {
     if (!validator) return;

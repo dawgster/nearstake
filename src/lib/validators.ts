@@ -1,6 +1,7 @@
 import { Near } from 'near-kit';
-import { CREATOR_POOL_ID } from '@/config';
+import { BLOCKS_PER_EPOCH, CREATOR_POOL_ID, FALLBACK_EPOCH_SECONDS } from '@/config';
 import { profileCopyFor } from '@/data/profileCopy';
+import { rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
 import { stakeSharePercent, totalStake, validatorsToReachStakeShare } from '@/lib/stakeStats';
 import { loadPublishedProfiles } from '@/lib/profileRepository';
 import type { SavedValidatorProfile, StakeBand, ValidatorFeed, ValidatorProfile } from '@/types';
@@ -20,6 +21,12 @@ interface RpcValidator {
 interface ValidatorsResponse {
   epoch_start_height: number;
   current_validators: RpcValidator[];
+  /** Actual rewards paid per validator for the previous epoch, when the RPC exposes them. */
+  validator_reward_paid_prev_epoch?: Record<string, string>;
+}
+
+interface BlockResponse {
+  header: { height: number; timestamp: string };
 }
 
 interface FeeFraction {
@@ -48,6 +55,36 @@ const ESTABLISHED_STAKE_CUT_PERCENT = 50n;
 const MID_SIZED_STAKE_CUT_PERCENT = 80n;
 
 const readOnlyNear = new Near({ network: 'mainnet' });
+
+// One epoch-duration measurement per epoch, shared by every profile built in
+// that epoch. Block time drifts, so the measured figure — not an assumed 12h
+// epoch — is what annualizes paid rewards into an APY.
+let epochsPerYearCache: { epochStartHeight: number; value: number | undefined } | undefined;
+
+/**
+ * Epochs per year, measured from how long the current epoch's worth of blocks
+ * actually took. Falls back to a recent typical duration when the chain does
+ * not answer, so the estimate degrades instead of disappearing.
+ */
+export async function measureEpochsPerYear(epochStartHeight: number): Promise<number> {
+  if (epochsPerYearCache?.epochStartHeight === epochStartHeight) {
+    return epochsPerYearCache.value ?? 365 * 24 * 60 * 60 / FALLBACK_EPOCH_SECONDS;
+  }
+  let measured: number | undefined;
+  try {
+    const [currentBlock, previousBlock] = await Promise.all([
+      readOnlyNear.rpc.call<BlockResponse>('block', [{ block_id: epochStartHeight }]),
+      readOnlyNear.rpc.call<BlockResponse>('block', [{ block_id: epochStartHeight - BLOCKS_PER_EPOCH }]),
+    ]);
+    const seconds = Number(BigInt(currentBlock.header.timestamp) - BigInt(previousBlock.header.timestamp)) / 1e9;
+    if (Number.isFinite(seconds) && seconds > 0) measured = 365 * 24 * 60 * 60 / seconds;
+  } catch {
+    measured = undefined;
+  }
+  const fallback = 365 * 24 * 60 * 60 / FALLBACK_EPOCH_SECONDS;
+  epochsPerYearCache = { epochStartHeight: epochStartHeight, value: measured };
+  return measured ?? fallback;
+}
 
 const fallbackValidators: RpcValidator[] = [
   { account_id: 'bisontrails2.poolv1.near', stake: '30537546194965435817402727581986', num_produced_blocks: 1557, num_expected_blocks: 1557, num_produced_chunks: 9803, num_expected_chunks: 9834 },
@@ -225,6 +262,7 @@ function toProfile(
   networkTotal?: bigint,
   metadata?: { ownerId: string; feePercent: number },
   saved?: SavedValidatorProfile,
+  rewardApy?: number,
 ): ValidatorProfile {
   const copy = profileCopyFor(validator.account_id);
   return {
@@ -236,6 +274,7 @@ function toProfile(
     rank,
     uptime: performancePercent(validator),
     feePercent: metadata?.feePercent,
+    rewardApyPercent: rewardApy,
     blocksProduced: validator.num_produced_blocks,
     blocksExpected: validator.num_expected_blocks,
     chunksProduced: validator.num_produced_chunks,
@@ -270,6 +309,7 @@ interface ValidatorSetIndex {
   capture33Count: number | undefined;
   healthyPools: RpcValidator[];
   eligibleTotal: bigint;
+  rewardByAccountId?: Map<string, string>;
 }
 
 function indexValidatorSet(response: ValidatorsResponse, live: boolean): ValidatorSetIndex {
@@ -280,7 +320,16 @@ function indexValidatorSet(response: ValidatorsResponse, live: boolean): Validat
   const capture33Count = live ? validatorsToReachStakeShare(allRanked.map((validator) => validator.stake)) : undefined;
   const healthyPools = healthyPoolsByStake(excludeCaptureCoalition(allRanked, capture33Count));
   const eligibleTotal = totalStake(healthyPools.map((validator) => validator.stake));
-  return { allRanked, rankByAccountId, networkTotal, capture33Count, healthyPools, eligibleTotal };
+  const rewards = response.validator_reward_paid_prev_epoch;
+  return {
+    allRanked,
+    rankByAccountId,
+    networkTotal,
+    capture33Count,
+    healthyPools,
+    eligibleTotal,
+    rewardByAccountId: rewards ? new Map(Object.entries(rewards)) : undefined,
+  };
 }
 
 export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
@@ -293,7 +342,14 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
     response = { epoch_start_height: 207805934, current_validators: fallbackValidators };
   }
 
-  const { allRanked, rankByAccountId, networkTotal, capture33Count, healthyPools, eligibleTotal } = indexValidatorSet(response, live);
+  const { allRanked, rankByAccountId, networkTotal, capture33Count, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response, live);
+  // Measured once per epoch and reused for every card's reward-based APY.
+  const epochsPerYear = live && rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
+  const rewardApyFor = (accountId: string) => annualizeRewardApy(
+    rewardByAccountId?.get(accountId),
+    allRanked.find((validator) => validator.account_id === accountId)?.stake ?? '0',
+    epochsPerYear,
+  );
   let savedProfiles: Record<string, SavedValidatorProfile> = {};
   try {
     savedProfiles = await loadPublishedProfiles();
@@ -317,6 +373,7 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
     networkTotal,
     undefined,
     savedProfiles[creatorSource.account_id],
+    rewardApyFor(creatorSource.account_id),
   ) : undefined;
 
   const validators = randomizedDeck.map(({ validator, band }) => toProfile(
@@ -326,6 +383,7 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
     live ? networkTotal : undefined,
     undefined,
     savedProfiles[validator.account_id],
+    rewardApyFor(validator.account_id),
   ));
 
   if (validators.length < 4 && live) {
@@ -367,7 +425,8 @@ export async function fetchSharedValidator(accountId: string): Promise<Validator
   } catch {
     return undefined;
   }
-  const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal } = indexValidatorSet(response, true);
+  const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response, true);
+  const epochsPerYear = rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
   const target = allRanked.find((validator) => validator.account_id === accountId);
   if (!target || target.is_slashed || !isPool(accountId)) return undefined;
 
@@ -395,6 +454,7 @@ export async function fetchSharedValidator(accountId: string): Promise<Validator
     networkTotal,
     metadata,
     savedProfiles[accountId],
+    annualizeRewardApy(rewardByAccountId?.get(accountId), target.stake, epochsPerYear),
   );
 }
 

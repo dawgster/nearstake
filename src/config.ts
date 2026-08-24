@@ -41,12 +41,22 @@ export const META_POOL_VOTE_CONTRACT = 'mpdao-vote.near';
 export const META_POOL_VALIDATOR_APP = 'metastaking.app';
 export const FASTNEAR_API = 'https://api.fastnear.com';
 /**
- * Approximate gross protocol staking yield for NEAR, annualized. The protocol
- * reward rate drifts with total stake (roughly 4.5-5.5% in 2026), so this is a
- * deliberately round figure used to derive an estimated net APY per pool:
- * base × (1 − fee) × performance. Every surface that shows it labels it as an
- * estimate — it is not a promise of returns.
+ * Fallback gross staking yield used when neither the RPC exposes per-validator
+ * rewards nor the epoch duration could be measured (roughly 4.5-5.5% in 2026).
+ * The primary source is the `validator_reward_paid_prev_epoch` field on the
+ * validators RPC annualized with a measured epochs-per-year figure.
  */
 export const PROTOCOL_BASE_APY_PERCENT = 4.6;
+
+/**
+ * A protocol constant, not an observation: NEAR epochs are always 43,200
+ * blocks. What drifts is the block time, which is why the epochs-per-year
+ * figure used for APY is *measured* from block timestamps rather than derived
+ * from this number alone.
+ */
+export const BLOCKS_PER_EPOCH = 43_200;
+
+/** Used until an epoch duration has been measured from the chain. */
+export const FALLBACK_EPOCH_SECONDS = 7.3 * 60 * 60;
 export const PROFILE_API_BASE_URL = import.meta.env.VITE_PROFILE_API_BASE_URL?.replace(/\/$/, '') as string | undefined;
 export const VALIDATOR_HISTORY_API_BASE_URL = import.meta.env.VITE_VALIDATOR_HISTORY_API_BASE_URL?.replace(/\/$/, '') as string | undefined;

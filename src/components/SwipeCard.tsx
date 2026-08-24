@@ -80,7 +80,7 @@ export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: 
           <div className="stat-row">
             <div>
               <span>Est. net APY</span>
-              <strong>{formatNetApy(netApyPercent({ feePercent: validator.feePercent, performancePercent: validator.uptime }))}</strong>
+              <strong>{formatNetApy(netApyPercent({ feePercent: validator.feePercent, performancePercent: validator.uptime, rewardApyPercent: validator.rewardApyPercent }))}</strong>
               <small className="fee-note">{formatFeeNote(validator.feePercent)}</small>
             </div>
             <div><span>Performance</span><strong>{validator.uptime.toFixed(2)}%</strong></div>
