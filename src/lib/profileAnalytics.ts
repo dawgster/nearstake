@@ -29,3 +29,35 @@ export function recordProfileEvent(poolId: string, kind: ProfileEventKind) {
     // Analytics must never break the page it measures.
   }
 }
+
+export interface ProfileEventTotals {
+  poolId: string;
+  viewCount: number;
+  stakeCount: number;
+}
+
+/**
+ * The read side of the beacon: how a shared profile is doing. Undefined when
+ * no service is configured or the answer is unusable — the studio treats that
+ * as "no data", not as zero.
+ */
+export async function fetchProfileEventTotals(poolId: string): Promise<ProfileEventTotals | undefined> {
+  if (!PROFILE_API_BASE_URL) return undefined;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 5_000);
+  try {
+    const response = await fetch(`${PROFILE_API_BASE_URL}/v1/profile-events?poolId=${encodeURIComponent(poolId)}`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`Profile service returned HTTP ${response.status}.`);
+    const payload = await response.json() as { poolId?: unknown; viewCount?: unknown; stakeCount?: unknown };
+    if (payload.poolId !== poolId) throw new Error('Profile service returned another validator.');
+    if (typeof payload.viewCount !== 'number' || typeof payload.stakeCount !== 'number') {
+      throw new Error('Profile service returned an invalid event total.');
+    }
+    return { poolId, viewCount: payload.viewCount, stakeCount: payload.stakeCount };
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}

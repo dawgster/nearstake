@@ -54,3 +54,46 @@ describe('recordProfileEvent', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 });
+
+describe('fetchProfileEventTotals', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('reads the aggregate for the requested pool', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ poolId: 'aurora.poolv1.near', viewCount: 12, stakeCount: 3 }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { fetchProfileEventTotals } = await loadAnalytics('https://profiles.nearstake.test');
+
+    await expect(fetchProfileEventTotals('aurora.poolv1.near')).resolves.toEqual({
+      poolId: 'aurora.poolv1.near',
+      viewCount: 12,
+      stakeCount: 3,
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe('https://profiles.nearstake.test/v1/profile-events?poolId=aurora.poolv1.near');
+  });
+
+  it('rejects a response for a different pool rather than showing foreign numbers', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ poolId: 'someone-else.pool.near', viewCount: 99, stakeCount: 99 }),
+    }));
+    const { fetchProfileEventTotals } = await loadAnalytics('https://profiles.nearstake.test');
+
+    await expect(fetchProfileEventTotals('aurora.poolv1.near')).rejects.toThrow(/another validator/i);
+  });
+
+  it('is undefined without a configured service — no data, never fake zeros', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { fetchProfileEventTotals } = await loadAnalytics('');
+
+    await expect(fetchProfileEventTotals('aurora.poolv1.near')).resolves.toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

@@ -8,6 +8,7 @@ The service owns replay protection and publication policy:
 - `POST /v1/validator-profiles` accepts `{ profile, message, nonceBase64, nonceId, recipient }`. The profile includes the NEP-413 `signature` and `publicKey`. The server consumes the nonce atomically, reads `get_owner_id` from the pool, verifies the signer and exact message, validates media URLs, and saves a moderation state before returning the public profile.
 - `GET /v1/validator-profiles` returns `{ profiles: SavedValidatorProfile[] }` containing only approved profiles.
 - `POST /v1/profile-events` accepts `{ poolId, kind: 'view' | 'stake', referrer? }` and counts shared-profile visits and completed stakes for the owner. The client sends this unauthenticated, best-effort, with `keepalive: true`, and never reads a response. The server should validate `poolId` against published profiles, rate-limit per IP, aggregate rather than retain raw visitor data, and treat a missing or disabled endpoint as normal — the client silently ignores every failure.
+- `GET /v1/profile-events?poolId={id}` returns `{ poolId, viewCount, stakeCount }` — the aggregate read side of the beacon, shown to the owner in the studio. Aggregates only; no per-visitor rows.
 
 The frontend does not trust this response. Every profile is re-validated on load: required fields, the same text length caps the studio enforces before signing, HTTPS-only media, and a six-item gallery cap. Anything that fails is dropped rather than rendered.
 

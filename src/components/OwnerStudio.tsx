@@ -4,6 +4,7 @@ import { BadgeCheck, Camera, Check, Copy, LoaderCircle, Plus, ShieldCheck, Trash
 import { verifyNep413Signature } from 'near-kit';
 import { useNearWallet } from 'near-connect-hooks';
 import { useDialog } from '@/hooks/useDialog';
+import { fetchProfileEventTotals, type ProfileEventTotals } from '@/lib/profileAnalytics';
 import { loadPublishedProfiles, profileServiceConfigured, publishValidatorProfile, requestProfileNonce } from '@/lib/profileRepository';
 import { getPoolOwner, readOnlyNear } from '@/lib/validators';
 import type { ProfileMedia, SavedValidatorProfile } from '@/types';
@@ -45,6 +46,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
   const [saved, setSaved] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [loadedExisting, setLoadedExisting] = useState(false);
+  const [eventTotals, setEventTotals] = useState<ProfileEventTotals>();
   const durableProfiles = profileServiceConfigured();
   const { containerRef, initialFocusRef } = useDialog<HTMLElement>({ open, onClose });
   const shareUrl = poolId && saved ? `${window.location.origin}/validator/${encodeURIComponent(poolId)}` : '';
@@ -66,12 +68,19 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
     setError('');
     setSaved(false);
     setLoadedExisting(false);
+    setEventTotals(undefined);
     try {
       const normalized = poolId.trim().toLowerCase();
       if (!normalized.includes('.')) throw new Error('Enter a complete pool account, such as your-pool.poolv1.near.');
       const owner = await getPoolOwner(normalized);
       setPoolId(normalized);
       setOwnerId(owner);
+
+      // Reach data loads alongside the profile prefill; a failure just means
+      // no numbers are shown, never a broken studio.
+      if (durableProfiles) {
+        void fetchProfileEventTotals(normalized).then(setEventTotals).catch(() => undefined);
+      }
 
       // Pre-fill from the published profile so an update is an edit rather than
       // retyping everything, including up to six media URLs.
@@ -181,6 +190,16 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {
               <label>Staking pool account<div className="inline-field"><input value={poolId} onChange={(event) => { setPoolId(event.target.value); setOwnerId(''); }} placeholder="your-pool.poolv1.near" /><button type="button" onClick={() => void checkOwnership()} disabled={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button></div></label>
 
               {ownerId && <div className="owner-result"><BadgeCheck size={18} /><span>On-chain owner<strong>{ownerId}</strong></span></div>}
+              {durableProfiles && ownerId && (
+                <div className="owner-reach">
+                  <span>Shared-profile reach</span>
+                  {eventTotals ? (
+                    <p><strong>{eventTotals.viewCount}</strong> link views · <strong>{eventTotals.stakeCount}</strong> instant stakes</p>
+                  ) : (
+                    <p>No reach numbers yet — they appear once the profile service has recorded visits.</p>
+                  )}
+                </div>
+              )}
               {loadedExisting && <p className="studio-loaded">Loaded this pool’s published profile. Edit anything below, then sign again to replace it.</p>}
 
               <div className="two-fields">
