@@ -352,7 +352,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .position-statuses .earning { background: var(--success-soft); color: var(--success-ink); }
 .position-statuses .cooling { background: #f7e8b9; color: #765314; }
 .position-statuses .ready { background: var(--moss); color: #fff; }
-.position-balances { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+.position-balances { display: grid; grid-template-columns: repeat(4, 1fr); }
 .position-balances > div { min-width: 0; padding: 16px 18px; border-right: 1px solid var(--line); }
 .position-balances > div:last-child { border: 0; }
 .position-balances strong { display: block; margin-top: 7px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -433,6 +433,8 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .mini-avatar { width: 37px; height: 37px; border-radius: 50%; display: grid; place-items: center; font-family: var(--mono); font-size: 11px; }
 .weight-main { min-width: 0; }
 .weight-main > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
+.weight-apy { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: -4px 0 9px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.weight-apy span { text-transform: uppercase; letter-spacing: .05em; }
 .weight-main strong { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .weight-main span { font-family: var(--mono); font-size: 11px; white-space: nowrap; color: var(--muted); }
 .weight-main input { width: 100%; height: 3px; appearance: none; background: var(--paper-deep); accent-color: var(--tomato); cursor: ew-resize; }
@@ -723,8 +725,8 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .position-statuses { grid-column: 2; justify-content: flex-start; }
   .position-balances { grid-template-columns: 1fr 1fr; }
   .position-balances > div { padding: 13px 14px; }
-  .position-balances > div:nth-child(2) { border-right: 0; }
-  .position-balances > div:last-child { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+  .position-balances > div:nth-child(even) { border-right: 0; }
+  .position-balances > div:nth-child(n+3) { border-top: 1px solid var(--line); }
   .position-actions { align-items: stretch; flex-direction: column; }
   .position-actions button { justify-content: center; }
   .cooldown-note { margin: 3px 0; }

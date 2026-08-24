@@ -9,6 +9,7 @@ import {
   META_POOL_VOTE_CONTRACT,
 } from '@/config';
 import { addAllocationWeight, buildAllocations, evenWeights, formatYoctoNear, parseNearToYocto, rebalanceWeights } from '@/lib/allocation';
+import { formatNetApy, netApyPercent } from '@/lib/netApy';
 import {
   buildMetaPoolVotePlan,
   fetchMetaPoolVotingState,
@@ -143,6 +144,26 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
     (sum, validatorId) => sum + BigInt(metaState?.validatorVotes[validatorId] ?? '0'),
     0n,
   ), [metaState, weights]);
+
+  // Weighted by allocation weight, so the review panel shows what this mix
+  // would actually earn rather than a flat average across names.
+  const weightedNetApy = useMemo(() => {
+    let sum = 0;
+    let totalWeight = 0;
+    for (const validator of validators) {
+      const weight = weights[validator.accountId] ?? 0;
+      const apy = netApyPercent({
+        feePercent: validator.feePercent,
+        performancePercent: validator.uptime,
+        rewardApyPercent: validator.rewardApyPercent,
+      });
+      if (weight > 0 && apy !== undefined) {
+        sum += weight * apy;
+        totalWeight += weight;
+      }
+    }
+    return totalWeight > 0 ? sum / totalWeight : undefined;
+  }, [validators, weights]);
   const impact = useMemo(() => diversificationImpact(weights), [weights]);
   const distributionComparison = useMemo(() => compareDistributionConcentration(
     weights,
@@ -429,6 +450,11 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
                     <div><strong>{validator.accountId}</strong><span>{mode === 'direct'
                       ? directAllocation ? `${formatYoctoNear(BigInt(directAllocation.amountYocto), 4)} Ⓝ` : '—'
                       : voteTarget ? `${formatVotingPower(BigInt(voteTarget.votingPower), 2)} VP` : '—'}</span></div>
+                    <p className="weight-apy"><span>Est. net APY</span>{formatNetApy(netApyPercent({
+                      feePercent: validator.feePercent,
+                      performancePercent: validator.uptime,
+                      rewardApyPercent: validator.rewardApyPercent,
+                    }))}</p>
                     <input
                       aria-label={`${validator.accountId} allocation weight`}
                       type="range"
@@ -485,6 +511,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
                 <div><span>Method</span><strong>deposit_and_stake</strong></div>
                 <div><span>Pool contracts</span><strong>{directPlan.allocations.length}</strong></div>
                 <div><span>Total</span><strong>{totalNear || '0'} Ⓝ</strong></div>
+                {weightedNetApy !== undefined && <div><span>Est. net APY</span><strong>{weightedNetApy.toFixed(2)}%</strong></div>}
               </>
             ) : (
               <>

@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, CircleAlert, Clock, Download, LoaderCircle, Refr
 import { GAS_PER_STAKE_MANAGEMENT } from '@/config';
 import { formatYoctoNear } from '@/lib/allocation';
 import { beginOperation, markOperationUnknown, recordSubmittedOperation } from '@/lib/operations';
+import { usePoolsNetApy } from '@/hooks/usePoolsNetApy';
 import {
   buildUnstakePlan,
   fetchStakingPortfolio,
@@ -60,6 +61,7 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
   useEffect(() => { void loadPortfolio(); }, [loadPortfolio]);
 
   const totals = useMemo(() => portfolioTotals(portfolio?.positions ?? []), [portfolio]);
+  const netApyByPoolId = usePoolsNetApy((portfolio?.positions ?? []).map((position) => position.poolId));
   const mixReady = shortlist.length > 0;
   const readyPositions = useMemo(() => (portfolio?.positions ?? []).filter(
     (position) => position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n,
@@ -230,6 +232,7 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
                         <div><span>Staked</span><strong>{displayNear(staked, 6)} Ⓝ</strong></div>
                         <div><span>Unstaked</span><strong>{displayNear(unstaked, 6)} Ⓝ</strong></div>
                         <div><span>Withdrawal</span><strong>{unstaked === 0n ? '—' : position.canWithdraw ? 'Available now' : 'After 4 epochs'}</strong></div>
+                        <div><span>Est. net APY</span><strong>{netApyByPoolId[position.poolId] === undefined ? '—' : `${netApyByPoolId[position.poolId].toFixed(2)}%`}</strong></div>
                       </div>
 
                       {isManaged ? (

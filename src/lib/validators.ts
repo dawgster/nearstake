@@ -86,6 +86,30 @@ export async function measureEpochsPerYear(epochStartHeight: number): Promise<nu
   return measured ?? fallback;
 }
 
+// The portfolio and builder pages ask about overlapping pool sets, so the
+// reward read is cached per epoch rather than paid again per page.
+let rewardApysByEpoch: { epochStartHeight: number; apys: Map<string, number> } | undefined;
+
+/**
+ * Gross reward-based APY for every current validator, from one RPC read.
+ * Resolves to an empty map when the chain did not expose rewards this epoch.
+ */
+export async function fetchRewardApys(): Promise<Map<string, number>> {
+  if (rewardApysByEpoch) return rewardApysByEpoch.apys;
+  const response = await readOnlyNear.rpc.call<ValidatorsResponse>('validators', [null]);
+  const rewards = response.validator_reward_paid_prev_epoch;
+  const epochsPerYear = rewards ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
+  const apys = new Map<string, number>();
+  if (rewards && epochsPerYear !== undefined) {
+    for (const validator of response.current_validators) {
+      const apy = annualizeRewardApy(rewards[validator.account_id], validator.stake, epochsPerYear);
+      if (apy !== undefined) apys.set(validator.account_id, apy);
+    }
+  }
+  rewardApysByEpoch = { epochStartHeight: response.epoch_start_height, apys };
+  return apys;
+}
+
 const fallbackValidators: RpcValidator[] = [
   { account_id: 'bisontrails2.poolv1.near', stake: '30537546194965435817402727581986', num_produced_blocks: 1557, num_expected_blocks: 1557, num_produced_chunks: 9803, num_expected_chunks: 9834 },
   { account_id: 'figment.poolv1.near', stake: '29069805279185737490123130133642', num_produced_blocks: 1361, num_expected_blocks: 1361, num_produced_chunks: 7021, num_expected_chunks: 7024 },
