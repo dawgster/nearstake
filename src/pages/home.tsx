@@ -8,6 +8,7 @@ import { SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
 import { pathForView, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
 import { recordProfileEvent } from '@/lib/profileAnalytics';
 import { resolveProfileMedia } from '@/lib/profileRepository';
+import { formatEta, useEpochClock } from '@/hooks/useEpochClock';
 import { clearSession, readSession, restoreDeckOrder, writeSession, type DiscoverySession } from '@/lib/session';
 import { addToShortlist, shortlistAtCapacity } from '@/lib/shortlist';
 import { fetchSharedValidator, fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
@@ -98,6 +99,7 @@ const Home = () => {
   useEffect(() => { dropLegacyLocalHistory(); }, []);
 
   const validators = useMemo(() => feed?.validators ?? [], [feed]);
+  const epochClock = useEpochClock(feed?.epochStartHeight);
   const targetReached = likedIds.length >= SHORTLIST_TARGET;
   const atCapacity = shortlistAtCapacity(likedIds);
   // The deck runs to the end of the eligible set. Reaching the ten-match target
@@ -377,6 +379,17 @@ const Home = () => {
                 ? `${likedIds.length} matches · ${currentIndex} seen`
                 : `${likedIds.length} of ${SHORTLIST_TARGET} matches · ${currentIndex} seen`
               : 'Randomizing stake bands'}</span></div>
+            {feed?.epochStartHeight !== undefined && epochClock.progress !== undefined && (
+              <span
+                className={`epoch-pulse${epochClock.rolled ? ' rolled' : ''}`}
+                title={epochClock.rolled
+                  ? 'The chain has moved into a new epoch — rewards are posting. Refresh to deal the new set.'
+                  : `Epoch progress ${Math.round(epochClock.progress * 100)}% — estimated ${formatEta(epochClock.etaMs ?? 0)} until rewards post.`}
+              >
+                <span className="epoch-track"><span className="epoch-fill" style={{ transform: `scaleX(${epochClock.progress})` }} /></span>
+                {epochClock.rolled ? 'rewards posting · refresh' : `rewards in ${formatEta(epochClock.etaMs ?? 0)}`}
+              </span>
+            )}
             <div className="progress-track"><span style={{ transform: `scaleX(${Math.min(1, likedIds.length / SHORTLIST_TARGET)})` }} /></div>
             {feed && <small>epoch {feed.epochStartHeight.toLocaleString()}</small>}
           </div>

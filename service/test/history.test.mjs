@@ -84,6 +84,29 @@ describe('HistoryIndex', () => {
     assert.equal(index.historyFor('big.pool.near', 30)[0].feePercent, 10);
   });
 
+  it('records a fee-change event when a pool changes its fee between epochs', async () => {
+    const index = new HistoryIndex(dataDir, 'http://rpc.test');
+    await index.snapshotIfNewEpoch();
+    assert.equal(index.recentFeeChanges(10).length, 0);
+
+    // Next epoch: the pool contract now reports a doubled fee.
+    validatorSet.epoch_start_height = 1001;
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      if (body.method === 'validators') return { json: async () => ({ result: validatorSet }) };
+      return { json: async () => ({ result: { result: Array.from(Buffer.from(JSON.stringify({ numerator: 20, denominator: 100 }))) } }) };
+    };
+    await index.snapshotIfNewEpoch();
+
+    const changes = index.recentFeeChanges(10);
+    assert.equal(changes.length, 2); // both pools re-read; both changed 10 → 20
+    assert.equal(changes[0].from, 10);
+    assert.equal(changes[0].to, 20);
+    assert.equal(changes[0].epochStartHeight, 1001);
+    // The new sample carries the new fee.
+    assert.equal(index.historyFor('big.pool.near', 30).at(-1).feePercent, 20);
+  });
+
   it('serves the newest samples up to the requested limit', async () => {
     const index = new HistoryIndex(dataDir, 'http://rpc.test');
     await index.snapshotIfNewEpoch();

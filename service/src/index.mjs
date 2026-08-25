@@ -433,6 +433,13 @@ app.get('/v1/validators/:accountId/history', rateLimit('history', 240, 60 * 1000
   response.json({ accountId, samples: history.historyFor(accountId, limit) });
 });
 
+// Fee-change radar: the most recent detected pool fee changes, newest first.
+app.get('/v1/fee-changes', rateLimit('fee-changes', 240, 60 * 1000), (request, response) => {
+  const limitParam = Number.parseInt(request.query.limit, 10);
+  const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 200) : 50;
+  response.json({ changes: history.recentFeeChanges(limit) });
+});
+
 app.get('/healthz', (request, response) => {
   response.type('text/plain').send('ok\n');
 });

@@ -177,6 +177,13 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
     return `${Math.round(Math.abs(change))}% ${change > 0 ? 'less' : 'more'} concentrated`;
   }, [distributionComparison]);
 
+  // The headline number: how many times more decentralized your mix is than
+  // spreading the same stake across the network in proportion to existing stake.
+  const decentralizationMultiple = useMemo(() => {
+    if (!distributionComparison || distributionComparison.networkWeighted.effectiveValidatorCount <= 0) return undefined;
+    return distributionComparison.proposed.effectiveValidatorCount / distributionComparison.networkWeighted.effectiveValidatorCount;
+  }, [distributionComparison]);
+
   const removeValidator = (validatorId: string) => {
     const nextIds = Object.keys(weights).filter((id) => id !== validatorId);
     setWeights(evenWeights(nextIds));
@@ -533,6 +540,13 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
                   </strong>
                 )}
               </div>
+
+              {decentralizationMultiple !== undefined && decentralizationMultiple >= 1.05 && (
+                <div className="decentralization-badge" aria-live="polite">
+                  <span className="badge-multiple">{decentralizationMultiple.toFixed(1)}×</span>
+                  <p><strong>more decentralized</strong> than staking the same amount the way the network already is. Every point of effective spread moves stake away from the capture line.</p>
+                </div>
+              )}
 
               {distributionComparison ? (
                 <>

@@ -22,7 +22,7 @@ function performancePercent(validator) {
 export class HistoryIndex {
   constructor(dataDir, rpcUrl) {
     this.rpcUrl = rpcUrl;
-    this.store = new JsonStore(path.join(dataDir, 'history.json'), { lastEpochHeight: 0, fees: {}, samples: {} });
+    this.store = new JsonStore(path.join(dataDir, 'history.json'), { lastEpochHeight: 0, fees: {}, samples: {}, feeChanges: [] });
     this.polling = false;
   }
 
@@ -75,6 +75,46 @@ export class HistoryIndex {
     return { priced: missing.length - failures, failures };
   }
 
+  /**
+   * Re-reads every pool's fee fresh (they can and do change between epochs),
+   * falling back to the cache on failures, and records any change as a
+   * fee-change event — the raw material for the app's fee-change radar.
+   */
+  async refreshFees(poolIds, epochStartHeight, capturedAt) {
+    const changes = [];
+    let index = 0;
+    const workers = Array.from({ length: Math.min(FEE_CONCURRENCY, poolIds.length) }, async () => {
+      while (index < poolIds.length) {
+        const poolId = poolIds[index];
+        index += 1;
+        let fresh;
+        try {
+          fresh = Math.round(await this.fetchFeePercent(poolId) * 100) / 100;
+        } catch {
+          continue; // Keep the cached value on failure; next epoch retries.
+        }
+        const previous = this.store.get(`fees.${poolId}`);
+        this.store.set(`fees.${poolId}`, fresh);
+        const baseline = previous ?? this.previousSampleFee(poolId);
+        if (baseline !== undefined && baseline !== fresh) {
+          changes.push({ poolId, epochStartHeight, from: baseline, to: fresh, at: capturedAt });
+        }
+      }
+    });
+    await Promise.all(workers);
+    if (changes.length) {
+      this.store.update((data) => {
+        data.feeChanges = [...changes, ...(data.feeChanges ?? [])].slice(0, 200);
+      });
+    }
+    return changes;
+  }
+
+  previousSampleFee(poolId) {
+    const series = this.store.get(`samples.${poolId}`) ?? [];
+    return series.at(-1)?.feePercent;
+  }
+
   async snapshotIfNewEpoch() {
     const set = await this.fetchValidatorSet();
     const epochStartHeight = set.epoch_start_height;
@@ -83,9 +123,11 @@ export class HistoryIndex {
     const ranked = [...set.current_validators].sort((a, b) => (BigInt(a.stake) > BigInt(b.stake) ? -1 : 1));
     const rankByAccountId = new Map(ranked.map((validator, index) => [validator.account_id, index + 1]));
     const rewards = set.validator_reward_paid_prev_epoch || {};
-    const fees = await this.backfillFees(ranked.map((validator) => validator.account_id));
 
     const capturedAt = new Date().toISOString();
+    const poolIds = ranked.map((validator) => validator.account_id).filter((accountId) => accountId.includes('.pool'));
+    const feeChanges = await this.refreshFees(poolIds, epochStartHeight, capturedAt);
+
     let recorded = 0;
     for (const validator of ranked) {
       const accountId = validator.account_id;
@@ -110,7 +152,11 @@ export class HistoryIndex {
       recorded += 1;
     }
     this.store.set('lastEpochHeight', epochStartHeight);
-    return { recorded: recorded > 0, recordedCount: recorded, epochStartHeight, fees };
+    return { recorded: recorded > 0, recordedCount: recorded, epochStartHeight, feeChanges };
+  }
+
+  recentFeeChanges(limit) {
+    return (this.store.get('feeChanges') ?? []).slice(0, limit);
   }
 
   /**

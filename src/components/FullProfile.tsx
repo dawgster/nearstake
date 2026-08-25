@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Check, Heart, Play, Share2, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Check, Heart, Play, Share2, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
 import { useDialog } from '@/hooks/useDialog';
 import { useShareProfile } from '@/hooks/useShareProfile';
@@ -10,6 +10,7 @@ import { Sparkline } from '@/components/Sparkline';
 import { fetchValidatorTrend, validatorHistoryConfigured, type ValidatorTrend } from '@/lib/validatorHistory';
 import { measureCurrentEpochsPerYear } from '@/lib/validators';
 import { InstantStake } from '@/components/InstantStake';
+import { useFeeChanges, isFeeChangeRecent } from '@/hooks/useFeeChanges';
 import type { ProfileMedia, ValidatorProfile } from '@/types';
 
 interface FullProfileProps {
@@ -26,6 +27,8 @@ interface DisplayMedia extends ProfileMedia {
 
 export function FullProfile({ validator, shared, onClose, onDecision }: FullProfileProps) {
   const [mediaIndex, setMediaIndex] = useState(0);
+  const { byPoolId: feeChangeMap } = useFeeChanges();
+  const feeChange = validator && isFeeChangeRecent(feeChangeMap[validator.accountId]) ? feeChangeMap[validator.accountId] : undefined;
   const media = useMemo<DisplayMedia[]>(() => {
     if (!validator) return [];
     if (validator.media?.length) return validator.media;
@@ -184,6 +187,11 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
                   <span>Est. net APY</span>
                   <strong>{formatNetApy(netApy)}</strong>
                   <small className="fee-note">{formatFeeNote(validator.feePercent)} · after fees</small>
+                  {feeChange && (
+                    <small className="fee-change-note" title={`Detected at epoch ${feeChange.epochStartHeight}.`}>
+                      <TriangleAlert size={11} /> fee was {feeChange.from}% until epoch {feeChange.epochStartHeight}
+                    </small>
+                  )}
                 </div>
                 <div><span>Epoch performance</span><strong>{validator.uptime.toFixed(2)}%</strong><small>Blocks + chunks produced</small></div>
               </div>
