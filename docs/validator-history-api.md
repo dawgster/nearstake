@@ -2,6 +2,8 @@
 
 Set `VITE_VALIDATOR_HISTORY_API_BASE_URL` to enable multi-epoch validator scorecards. Without it, the frontend states that history is unavailable and shows only current-epoch figures read straight from mainnet.
 
+This contract is implemented by the profile API service (`../service/`), which polls the validators RPC once per epoch, records every validator, and backfills pool fees into a permanent cache.
+
 ## Why this is a service and not browser storage
 
 Epoch history is an indexing job. NearStake previously accumulated it in `localStorage` from whatever the current session happened to look at, which could never be more than one browser's sample:

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JsonStore } from './store.mjs';
 import { verifyNep413Signature } from './nep413.mjs';
+import { HistoryIndex } from './history.mjs';
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -23,6 +24,8 @@ const MAX_MEDIA_ITEMS = 6;
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 const state = new JsonStore(path.join(DATA_DIR, 'state.json'), { nonces: {}, profiles: {}, events: {} });
+const history = new HistoryIndex(DATA_DIR, RPC_URL);
+history.start();
 
 const app = express();
 app.set('trust proxy', true);
@@ -307,9 +310,16 @@ app.get('/media/:filename', rateLimit('media', 600, 60 * 1000), (request, respon
   response.sendFile(filePath);
 });
 
-// Hourly orphan sweep: uploads no approved profile references, older than a day.
+// Hourly sweep: prune expired-unclaimed nonces, and uploads no approved
+// profile references (older than a day, so an in-flight publish never loses
+// its media).
 setInterval(() => {
   try {
+    const now = Date.now();
+    for (const [key, challenge] of state.entries()) {
+      if (!key.startsWith('nonces.')) continue;
+      if (challenge.expiresAt && new Date(challenge.expiresAt).getTime() < now) state.delete(key);
+    }
     const referenced = new Set();
     for (const [key, record] of state.entries()) {
       if (!key.startsWith('profiles.') || record.status !== 'approved') continue;
@@ -382,6 +392,19 @@ app.post('/v1/admin/profiles/:poolId/status', (request, response) => {
   record.status = status;
   state.set(`profiles.${poolId}`, record);
   response.json({ poolId, status });
+});
+
+// ---------------------------------------------------------------------------
+// 7. Multi-epoch history: the validator scorecard's data source.
+app.get('/v1/validators/:accountId/history', rateLimit('history', 240, 60 * 1000), (request, response) => {
+  const { accountId } = request.params;
+  if (!isAccountId(accountId)) {
+    response.status(400).json({ error: 'accountId must be a valid account id.' });
+    return;
+  }
+  const limitParam = Number.parseInt(request.query.limit, 10);
+  const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 365) : 30;
+  response.json({ accountId, samples: history.historyFor(accountId, limit) });
 });
 
 app.get('/healthz', (request, response) => {

@@ -1,0 +1,139 @@
+// Multi-epoch history index: poll the validators RPC once per epoch, record a
+// sample for every validator, serve the window the client asks for.
+//
+// Fees are the only per-pool contract read, and they almost never change — so
+// they are fetched once per pool, cached forever, and backfilled across polls
+// until every pool in the set has one.
+import fs from 'node:fs';
+import path from 'node:path';
+import { JsonStore } from './store.mjs';
+
+const POLL_INTERVAL_MS = Number(process.env.HISTORY_POLL_MS || 5 * 60 * 1000);
+const MAX_SAMPLES_PER_VALIDATOR = 120;
+const FEE_CONCURRENCY = 8;
+
+// Same scoring the client uses, so indexed performance matches live cards.
+function performancePercent(validator) {
+  const produced = validator.num_produced_blocks + validator.num_produced_chunks + (validator.num_produced_endorsements ?? 0);
+  const expected = validator.num_expected_blocks + validator.num_expected_chunks + (validator.num_expected_endorsements ?? 0);
+  return expected > 0 ? Math.min(100, (produced / expected) * 100) : 0;
+}
+
+export class HistoryIndex {
+  constructor(dataDir, rpcUrl) {
+    this.rpcUrl = rpcUrl;
+    this.store = new JsonStore(path.join(dataDir, 'history.json'), { lastEpochHeight: 0, fees: {}, samples: {} });
+    this.polling = false;
+  }
+
+  async fetchValidatorSet() {
+    const response = await fetch(this.rpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 'nearstake-history', method: 'validators', params: [null] }),
+    });
+    const json = await response.json();
+    if (!json?.result?.current_validators) throw new Error('validators RPC returned no set.');
+    return json.result;
+  }
+
+  async fetchFeePercent(poolId) {
+    const response = await fetch(this.rpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0', id: 'nearstake-fee',
+        method: 'query',
+        params: { request_type: 'call_function', finality: 'final', account_id: poolId, method_name: 'get_reward_fee_fraction', args_base64: '' },
+      }),
+    });
+    const json = await response.json();
+    const bytes = json?.result?.result;
+    if (!Array.isArray(bytes)) throw new Error('fee query failed');
+    const parsed = JSON.parse(Buffer.from(bytes).toString('utf8'));
+    if (!parsed || typeof parsed.numerator !== 'number' || !parsed.denominator) throw new Error('fee shape invalid');
+    return (parsed.numerator / parsed.denominator) * 100;
+  }
+
+  /** Backfills the persistent fee cache for pools we have not priced yet. */
+  async backfillFees(poolIds) {
+    const missing = poolIds.filter((poolId) => this.store.get(`fees.${poolId}`) === undefined);
+    let index = 0;
+    let failures = 0;
+    const workers = Array.from({ length: Math.min(FEE_CONCURRENCY, missing.length) }, async () => {
+      while (index < missing.length) {
+        const poolId = missing[index];
+        index += 1;
+        try {
+          this.store.set(`fees.${poolId}`, await this.fetchFeePercent(poolId));
+        } catch {
+          failures += 1;
+        }
+      }
+    });
+    await Promise.all(workers);
+    return { priced: missing.length - failures, failures };
+  }
+
+  async snapshotIfNewEpoch() {
+    const set = await this.fetchValidatorSet();
+    const epochStartHeight = set.epoch_start_height;
+    if (epochStartHeight === this.store.get('lastEpochHeight')) return { recorded: false, epochStartHeight };
+
+    const ranked = [...set.current_validators].sort((a, b) => (BigInt(a.stake) > BigInt(b.stake) ? -1 : 1));
+    const rankByAccountId = new Map(ranked.map((validator, index) => [validator.account_id, index + 1]));
+    const rewards = set.validator_reward_paid_prev_epoch || {};
+    const fees = await this.backfillFees(ranked.map((validator) => validator.account_id));
+
+    const capturedAt = new Date().toISOString();
+    let recorded = 0;
+    for (const validator of ranked) {
+      const accountId = validator.account_id;
+      // Only pool-shaped contracts can ever have a fee; skip fee-less non-pools.
+      const isPool = accountId.includes('.pool');
+      const feePercent = isPool ? this.store.get(`fees.${accountId}`) : undefined;
+      const sample = {
+        epochStartHeight,
+        capturedAt,
+        stakeYocto: String(BigInt(validator.stake)),
+        rank: rankByAccountId.get(accountId),
+        performancePercent: Math.round(performancePercent(validator) * 100) / 100,
+      };
+      if (Number.isFinite(feePercent)) sample.feePercent = Math.round(feePercent * 100) / 100;
+      if (rewards[accountId] && /^\d+$/.test(rewards[accountId])) sample.rewardYocto = rewards[accountId];
+
+      const key = `samples.${accountId}`;
+      const series = this.store.get(key) || [];
+      if (series.at(-1)?.epochStartHeight === epochStartHeight) continue; // idempotent re-poll
+      series.push(sample);
+      this.store.set(key, series.slice(-MAX_SAMPLES_PER_VALIDATOR));
+      recorded += 1;
+    }
+    this.store.set('lastEpochHeight', epochStartHeight);
+    return { recorded: recorded > 0, recordedCount: recorded, epochStartHeight, fees };
+  }
+
+  start() {
+    // Snapshot immediately on boot (covers fresh deploys), then poll.
+    const tick = () => {
+      if (this.polling) return;
+      this.polling = true;
+      this.snapshotIfNewEpoch()
+        .then((result) => {
+          if (result.recorded) console.log(`[history] recorded epoch ${result.epochStartHeight} (${result.recordedCount} validators)`);
+        })
+        .catch((error) => console.error('[history]', error.message))
+        .finally(() => {
+          this.polling = false;
+        });
+    };
+    tick();
+    const timer = setInterval(tick, POLL_INTERVAL_MS);
+    timer.unref?.();
+  }
+
+  historyFor(accountId, limit) {
+    const series = this.store.get(`samples.${accountId}`) || [];
+    return series.slice(-limit);
+  }
+}

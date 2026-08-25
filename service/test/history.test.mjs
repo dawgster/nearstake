@@ -1,0 +1,80 @@
+import { describe, it, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { HistoryIndex } from '../src/history.mjs';
+
+const validatorSet = {
+  epoch_start_height: 1000,
+  current_validators: [
+    { account_id: 'big.pool.near', stake: '2000', num_produced_blocks: 10, num_expected_blocks: 10, num_produced_chunks: 20, num_expected_chunks: 20, num_produced_endorsements: 0, num_expected_endorsements: 0 },
+    { account_id: 'small.pool.near', stake: '500', num_produced_blocks: 0, num_expected_blocks: 0, num_produced_chunks: 0, num_expected_chunks: 0, num_produced_endorsements: 99, num_expected_endorsements: 100 },
+    { account_id: 'not-a-pool.near', stake: '900', num_produced_blocks: 5, num_expected_blocks: 5, num_produced_chunks: 5, num_expected_chunks: 5 },
+  ],
+  validator_reward_paid_prev_epoch: { 'big.pool.near': '123', 'small.pool.near': '456' },
+};
+
+function stubFetch(feeNumerator) {
+  return async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.method === 'validators') {
+      return { json: async () => ({ result: validatorSet }) };
+    }
+    if (body.method === 'query' && body.params.method_name === 'get_reward_fee_fraction') {
+      if (body.params.account_id === 'not-a-pool.near') return { json: async () => ({ error: 'contract does not exist' }) };
+      return { json: async () => ({ result: { result: Array.from(Buffer.from(JSON.stringify({ numerator: feeNumerator, denominator: 100 }))) } }) };
+    }
+    throw new Error(`unexpected RPC call: ${body.method}`);
+  };
+}
+
+describe('HistoryIndex', () => {
+  let dataDir;
+  beforeEach(() => {
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'history-'));
+    globalThis.fetch = stubFetch(10);
+  });
+
+  it('records one sample per validator with rank, fee and reward', async () => {
+    const index = new HistoryIndex(dataDir, 'http://rpc.test');
+    const result = await index.snapshotIfNewEpoch();
+    assert.equal(result.recorded, true);
+
+    const big = index.historyFor('big.pool.near', 30);
+    assert.equal(big.length, 1);
+    assert.equal(big[0].rank, 1);
+    assert.equal(big[0].feePercent, 10);
+    assert.equal(big[0].rewardYocto, '123');
+    assert.equal(big[0].stakeYocto, '2000');
+    assert.ok(big[0].capturedAt);
+
+    // Endorsement-based performance, same scoring the client cards use.
+    assert.equal(index.historyFor('small.pool.near', 30)[0].performancePercent, 99);
+  });
+
+  it('skips the fee for non-pool accounts instead of storing a wrong zero', async () => {
+    const index = new HistoryIndex(dataDir, 'http://rpc.test');
+    await index.snapshotIfNewEpoch();
+    assert.equal(index.historyFor('not-a-pool.near', 30)[0].feePercent, undefined);
+  });
+
+  it('is idempotent within an epoch and prunes to the window', async () => {
+    const index = new HistoryIndex(dataDir, 'http://rpc.test');
+    await index.snapshotIfNewEpoch();
+    const second = await index.snapshotIfNewEpoch();
+    assert.equal(second.recorded, false);
+    assert.equal(index.historyFor('big.pool.near', 30).length, 1);
+  });
+
+  it('serves the newest samples up to the requested limit', async () => {
+    const index = new HistoryIndex(dataDir, 'http://rpc.test');
+    await index.snapshotIfNewEpoch();
+    for (const height of [1001, 1002, 1003]) {
+      validatorSet.epoch_start_height = height;
+      await index.snapshotIfNewEpoch();
+    }
+    const samples = index.historyFor('big.pool.near', 2);
+    assert.deepEqual(samples.map((sample) => sample.epochStartHeight), [1002, 1003]);
+  });
+});

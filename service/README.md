@@ -11,6 +11,10 @@ contract in `../docs/profile-api.md`:
 - `POST /v1/uploads` — multipart media (content-type validated by magic bytes,
   images ≤ 10 MB, videos ≤ 80 MB), served at `/media/:file`.
 - `POST/GET /v1/profile-events` — aggregate share analytics.
+- `GET /v1/validators/:accountId/history` — multi-epoch samples for the app's
+  scorecard. A poller snapshots the validators RPC once per epoch (fees are
+  fetched once per pool and cached forever), storing up to 120 samples per
+  validator in `history.json`.
 
 State is a single JSON file (`$DATA_DIR/state.json`) written atomically; media
 sits beside it. Attach a volume at `/data` or everything resets on redeploy.
