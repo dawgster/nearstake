@@ -9,6 +9,7 @@ import { usePoolsHistory } from '@/hooks/usePoolsHistory';
 import { measureCurrentEpochsPerYear } from '@/lib/validators';
 import { netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
 import { Sparkline } from '@/components/Sparkline';
+import { StreamingNear } from '@/components/StreamingNear';
 import {
   buildUnstakePlan,
   fetchStakingPortfolio,
@@ -236,7 +237,7 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
         <div className="portfolio-layout">
           <section className="portfolio-main">
             <div className="portfolio-summary">
-              <div><span>Earning</span><strong>{displayNear(totals.staked)} Ⓝ</strong><small>Currently staked</small></div>
+              <div><span>Earning</span><StreamingNear baseYocto={totals.staked} apyPercent={weightedNetApy} decimals={6} /><small>{weightedNetApy === undefined ? 'Currently staked' : `Currently staked · streaming ≈${weightedNetApy.toFixed(2)}% APY`}</small></div>
               <div><span>Cooling down</span><strong>{displayNear(totals.unbonding)} Ⓝ</strong><small>Waiting four epochs</small></div>
               <div className={totals.withdrawable > 0n ? 'ready' : ''}><span>Ready</span><strong>{displayNear(totals.withdrawable)} Ⓝ</strong><small>Available to withdraw</small></div>
               <div><span>Est. net APY</span><strong>{weightedNetApy === undefined ? '—' : `${weightedNetApy.toFixed(2)}%`}</strong><small>Staked-weighted estimate</small></div>

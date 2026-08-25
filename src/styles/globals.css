@@ -328,7 +328,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .portfolio-summary > div:last-child { border: 0; }
 .portfolio-summary > div.ready { background: #dcebd0; }
 .portfolio-summary span, .position-balances span, .rail-shortlist > span { font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.portfolio-summary strong { min-width: 0; margin: auto 0 3px; font-family: var(--serif); font-size: clamp(27px,3vw,42px); font-weight: 400; letter-spacing: -.04em; line-height: 1; overflow: hidden; text-overflow: ellipsis; }
+.portfolio-summary strong { min-width: 0; margin: auto 0 3px; font-family: var(--serif); font-size: clamp(22px,2.4vw,34px); font-weight: 400; letter-spacing: -.04em; line-height: 1; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .portfolio-summary small { font-size: 11px; color: var(--muted); }
 .portfolio-source, .portfolio-warning { margin: 15px 0 0; padding: 10px 12px; border: 1px solid var(--line); display: flex; align-items: flex-start; gap: 8px; color: var(--muted); }
 .portfolio-source { background: rgba(255,250,240,.68); }
@@ -670,6 +670,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .growth-meta strong { font-size: 15px; letter-spacing: -.02em; }
 .growth-meta strong.up { color: var(--moss); }
 .growth-meta strong.down { color: var(--tomato); }
+.growth-now { color: inherit; font-variant-numeric: tabular-nums; }
 .epoch-scorecard small, .epoch-scorecard strong { display: block; }
 .epoch-scorecard small { color: var(--muted); font-family: var(--mono); font-size: 10px; text-transform: uppercase; }
 .epoch-scorecard strong { margin-top: 4px; font-size: 13px; }

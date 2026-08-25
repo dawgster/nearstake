@@ -9,6 +9,8 @@ import { beginOperation, dismissOperation, expireStaleOperations, listOperations
 import { actualPortfolioImpact, calculatePortfolioDrift, diversificationImpact, getPortfolioTarget, subscribePortfolioTargets, type PortfolioTarget } from '@/lib/portfolioTargets';
 import { fetchStakingPortfolio, portfolioTotals, type StakingPortfolio } from '@/lib/stakingPortfolio';
 import { Sparkline } from '@/components/Sparkline';
+import { useAccruingBalance } from '@/hooks/useAccruingBalance';
+import { usePoolsNetApy } from '@/hooks/usePoolsNetApy';
 import type { ValidatorProfile } from '@/types';
 
 interface ControlRoomProps {
@@ -119,8 +121,10 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
   // Daily total-worth snapshots: liquid + staked + unbonding, so moving NEAR
   // into a pool shifts buckets without moving the line — only rewards do that.
   const [balanceSeries, setBalanceSeries] = useState(() => (signedAccountId ? getBalanceHistory(signedAccountId) : []));
+  const [liquidYocto, setLiquidYocto] = useState<bigint>();
   useEffect(() => {
     setBalanceSeries(signedAccountId ? getBalanceHistory(signedAccountId) : []);
+    setLiquidYocto(undefined);
   }, [signedAccountId]);
 
   useEffect(() => {
@@ -128,6 +132,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
     let cancelled = false;
     void getBalance(signedAccountId).then((liquid) => {
       if (cancelled) return;
+      setLiquidYocto(liquid);
       const onChainTotals = portfolioTotals(portfolio.positions);
       setBalanceSeries(recordBalanceSnapshot(signedAccountId, (onChainTotals.staked + onChainTotals.unbonding + liquid).toString()));
     }).catch(() => undefined);
@@ -165,6 +170,28 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
     }).sort((a, b) => Math.abs(b.actualPercent - b.targetPercent) - Math.abs(a.actualPercent - a.targetPercent));
   }, [metaState, voteTarget]);
   const urgentVotes = metaVoteExpiries.filter((vote) => vote.state !== 'healthy');
+
+  // Staked-weighted est. net APY across live positions, for the streamer.
+  const netApyByPoolId = usePoolsNetApy(positions.map((position) => position.poolId));
+  const weightedNetApy = useMemo(() => {
+    let sum = 0;
+    let totalWeight = 0;
+    for (const position of positions) {
+      const weight = Number(position.stakedBalanceYocto);
+      const apy = netApyByPoolId[position.poolId];
+      if (weight > 0 && apy !== undefined) {
+        sum += weight * apy;
+        totalWeight += weight;
+      }
+    }
+    return totalWeight > 0 ? sum / totalWeight : undefined;
+  }, [netApyByPoolId, positions]);
+  // Only the staked portion accrues; liquid and unbonding just sit there.
+  const accruing = useAccruingBalance(totals.staked > 0n ? totals.staked : undefined, weightedNetApy);
+  const growthNow = useMemo(() => {
+    if (accruing.displayYocto === undefined || liquidYocto === undefined) return undefined;
+    return liquidYocto + totals.unbonding + accruing.displayYocto;
+  }, [accruing.displayYocto, liquidYocto, totals.unbonding]);
   const readyPositions = positions.filter((position) => position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n);
   const coolingPositions = positions.filter((position) => !position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n);
   const openOperations = operations.filter((operation) => operation.status !== 'finalized' && operation.status !== 'failed');
@@ -250,7 +277,8 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
               <div className="growth-meta">
                 <span>{formatYoctoNear(BigInt(balanceSeries[0].totalYocto), 2)} Ⓝ first snapshot</span>
                 <strong className={growthDelta !== undefined && growthDelta >= 0 ? 'up' : 'down'}>
-                  {growthDelta !== undefined ? `${growthDelta >= 0 ? '+' : ''}${growthDelta.toFixed(3)} Ⓝ` : ''} {formatYoctoNear(BigInt(balanceSeries.at(-1)!.totalYocto), 2)} Ⓝ now
+                  {growthDelta !== undefined ? `${growthDelta >= 0 ? '+' : ''}${growthDelta.toFixed(3)} Ⓝ` : ''}{' '}
+                  {growthNow !== undefined ? <span className="growth-now" title={accruing.streaming ? `Streaming the estimated reward accrual at ${weightedNetApy?.toFixed(2)}% net APY — an estimate, re-anchored to your real balances on every refresh. Actual NEAR rewards post per epoch.` : undefined}>≈ {formatYoctoNear(growthNow, 8)} Ⓝ</span> : `${formatYoctoNear(BigInt(balanceSeries.at(-1)!.totalYocto), 2)} Ⓝ`}
                 </strong>
                 <span>{balanceSeries.length} daily snapshot{balanceSeries.length === 1 ? '' : 's'}</span>
               </div>

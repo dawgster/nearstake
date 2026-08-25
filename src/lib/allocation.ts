@@ -25,6 +25,18 @@ export function formatYoctoNear(value: bigint, maxDecimals = 4): string {
   return `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
+/**
+ * Like formatYoctoNear but keeps trailing zeros, so a live-updating counter
+ * has a stable width and every tick is visible.
+ */
+export function formatYoctoNearFixed(value: bigint, decimals: number): string {
+  const negative = value < 0n;
+  const absolute = negative ? -value : value;
+  const whole = absolute / (10n ** 24n);
+  const fraction = (absolute % (10n ** 24n)).toString().padStart(24, '0').slice(0, decimals);
+  return `${negative ? '-' : ''}${whole}.${fraction}`;
+}
+
 /** Short display form for large stake figures: 30.54M, 5.00K, 812. */
 export function compactStake(yocto: string): string {
   const whole = BigInt(yocto) / (10n ** 24n);
