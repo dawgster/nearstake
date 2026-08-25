@@ -6,7 +6,7 @@ import { useNearWallet } from 'near-connect-hooks';
 import { useDialog } from '@/hooks/useDialog';
 import { useDisplayableMediaUrl } from '@/hooks/useDisplayableMediaUrl';
 import { fetchProfileEventTotals, type ProfileEventDay, type ProfileEventTotals } from '@/lib/profileAnalytics';
-import { loadPublishedProfiles, profileServiceConfigured, publishValidatorProfile, requestProfileNonce } from '@/lib/profileRepository';
+import { loadPublishedProfiles, profileServiceConfigured, publishValidatorProfile, requestProfileNonce, type ProfileNonceChallenge } from '@/lib/profileRepository';
 import { putLocalMedia } from '@/lib/localMedia';
 import { uploadProfileMedia, validateMediaFile } from '@/lib/mediaUpload';
 import { getPoolOwner, readOnlyNear } from '@/lib/validators';
@@ -49,6 +49,9 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
   const [linkCopied, setLinkCopied] = useState(false);
   const [loadedExisting, setLoadedExisting] = useState(false);
   const [eventTotals, setEventTotals] = useState<ProfileEventTotals>();
+  // Session nonce for media uploads: issued with the ownership check, validated
+  // (not consumed) by every upload, so each byte traces to a pool-bound intent.
+  const [sessionNonce, setSessionNonce] = useState<ProfileNonceChallenge>();
   const [uploadingIndex, setUploadingIndex] = useState<number>();
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
@@ -77,9 +80,10 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
       setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, kind } : entry)));
 
       if (profileServiceConfigured()) {
+        if (!sessionNonce?.nonceId) throw new Error('The upload nonce is still loading — try again in a moment, or check the pool again.');
         setUploadingIndex(index);
         setUploadProgress(0);
-        const uploaded = await uploadProfileMedia(file, poolId, (fraction) => setUploadProgress(fraction));
+        const uploaded = await uploadProfileMedia(file, poolId, { nonceId: sessionNonce.nonceId, nonceBase64: sessionNonce.nonceBase64 }, (fraction) => setUploadProgress(fraction));
         setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, url: uploaded.url, kind: uploaded.kind } : entry)));
       } else {
         // No service: the media lives in this browser next to the local profile.
@@ -100,6 +104,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
     setSaved(false);
     setLoadedExisting(false);
     setEventTotals(undefined);
+    setSessionNonce(undefined);
     try {
       const normalized = poolId.trim().toLowerCase();
       if (!normalized.includes('.')) throw new Error('Enter a complete pool account, such as your-pool.poolv1.near.');
@@ -111,6 +116,8 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
       // no numbers are shown, never a broken studio.
       if (durableProfiles) {
         void fetchProfileEventTotals(normalized).then(setEventTotals).catch(() => undefined);
+        // The session nonce gates media uploads; publish requests its own fresh one.
+        void requestProfileNonce(normalized, owner).then(setSessionNonce).catch(() => undefined);
       }
 
       // Pre-fill from the published profile so an update is an edit rather than

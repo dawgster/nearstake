@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validateMediaFile } from '@/lib/mediaUpload';
 
 const pngFile = (sizeBytes: number) => new File([new Uint8Array(sizeBytes)], 'card.png', { type: 'image/png' });
+const CHALLENGE = { nonceId: 'nonce-1', nonceBase64: 'AAECAw==' };
 
 /** Minimal XHR double: records the send() body and lets tests drive callbacks. */
 class FakeXhr {
@@ -45,7 +46,15 @@ describe('uploadProfileMedia', () => {
   it('rejects before any network when no profile service is configured', async () => {
     vi.stubEnv('VITE_PROFILE_API_BASE_URL', '');
     const { uploadProfileMedia: localUpload } = await import('@/lib/mediaUpload');
-    await expect(localUpload(pngFile(10), 'a.pool.near')).rejects.toThrow(/No profile service/);
+    await expect(localUpload(pngFile(10), 'a.pool.near', CHALLENGE)).rejects.toThrow(/No profile service/);
+  });
+
+  it('rejects before any network when the pool nonce is missing', async () => {
+    vi.stubEnv('VITE_PROFILE_API_BASE_URL', 'https://profiles.nearstake.test');
+    vi.stubGlobal('XMLHttpRequest', FakeXhr as unknown as typeof XMLHttpRequest);
+    const { uploadProfileMedia: remoteUpload } = await import('@/lib/mediaUpload');
+
+    await expect(remoteUpload(pngFile(10), 'a.pool.near', { nonceId: '', nonceBase64: '' })).rejects.toThrow(/Check your pool first/);
   });
 
   it('posts the file and pool as multipart and resolves the durable URL', async () => {
@@ -53,9 +62,11 @@ describe('uploadProfileMedia', () => {
     vi.stubGlobal('XMLHttpRequest', FakeXhr as unknown as typeof XMLHttpRequest);
     const { uploadProfileMedia: remoteUpload } = await import('@/lib/mediaUpload');
 
-    const pending = remoteUpload(pngFile(10), 'a.pool.near');
+    const pending = remoteUpload(pngFile(10), 'a.pool.near', CHALLENGE);
     const request = FakeXhr.last;
     expect(request?.sentBody?.get('poolId')).toBe('a.pool.near');
+    expect(request?.sentBody?.get('nonceId')).toBe('nonce-1');
+    expect(request?.sentBody?.get('nonceBase64')).toBe('AAECAw==');
     expect(request?.sentBody?.get('file')).toBeInstanceOf(File);
 
     request!.response = { url: 'https://cdn.nearstake.test/m/1.png', kind: 'image', sizeBytes: 10 };
@@ -70,7 +81,7 @@ describe('uploadProfileMedia', () => {
     const { uploadProfileMedia: remoteUpload } = await import('@/lib/mediaUpload');
 
     const onProgress = vi.fn();
-    const pending = remoteUpload(pngFile(10), 'a.pool.near', onProgress);
+    const pending = remoteUpload(pngFile(10), 'a.pool.near', CHALLENGE, onProgress);
     const request = FakeXhr.last!;
     request.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 });
 
@@ -85,7 +96,7 @@ describe('uploadProfileMedia', () => {
     vi.stubGlobal('XMLHttpRequest', FakeXhr as unknown as typeof XMLHttpRequest);
     const { uploadProfileMedia: remoteUpload } = await import('@/lib/mediaUpload');
 
-    const pending = remoteUpload(pngFile(10), 'a.pool.near');
+    const pending = remoteUpload(pngFile(10), 'a.pool.near', CHALLENGE);
     FakeXhr.last!.response = { url: 'http://cdn.nearstake.test/m/1.png' };
     FakeXhr.last!.onload?.();
 
@@ -97,7 +108,7 @@ describe('uploadProfileMedia', () => {
     vi.stubGlobal('XMLHttpRequest', FakeXhr as unknown as typeof XMLHttpRequest);
     const { uploadProfileMedia: remoteUpload } = await import('@/lib/mediaUpload');
 
-    const pending = remoteUpload(pngFile(10), 'a.pool.near');
+    const pending = remoteUpload(pngFile(10), 'a.pool.near', CHALLENGE);
     FakeXhr.last!.status = 413;
     FakeXhr.last!.onload?.();
 

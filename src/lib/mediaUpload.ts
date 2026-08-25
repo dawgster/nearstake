@@ -25,20 +25,30 @@ export function validateMediaFile(file: File): MediaKind {
   throw new Error('Only JPEG, PNG, WebP or GIF images and MP4 or WebM videos are supported.');
 }
 
+export interface UploadChallenge {
+  nonceId: string;
+  nonceBase64: string;
+}
+
 /**
  * Durable upload to the profile service. XMLHttpRequest because fetch cannot
  * report upload progress, and an 80 MB video needs one.
  *
- * The returned URL is not yet public: it becomes visible only when a signed
- * profile referencing it is approved by the service.
+ * The upload must carry the pool's session nonce, so every byte is traceable
+ * to a publish intent. The returned URL is not yet public: it becomes visible
+ * only when a signed profile referencing it is approved by the service.
  */
 export function uploadProfileMedia(
   file: File,
   poolId: string,
+  challenge: UploadChallenge,
   onProgress?: (fraction: number) => void,
 ): Promise<UploadedMedia> {
   if (!PROFILE_API_BASE_URL) {
     return Promise.reject(new Error('No profile service is configured, so uploads are unavailable in this deployment.'));
+  }
+  if (!challenge?.nonceId || !challenge?.nonceBase64) {
+    return Promise.reject(new Error('Check your pool first — uploads must carry its nonce.'));
   }
 
   return new Promise((resolve, reject) => {
@@ -72,6 +82,8 @@ export function uploadProfileMedia(
 
     const body = new FormData();
     body.append('poolId', poolId);
+    body.append('nonceId', challenge.nonceId);
+    body.append('nonceBase64', challenge.nonceBase64);
     body.append('file', file);
     request.send(body);
   });

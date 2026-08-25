@@ -54,12 +54,26 @@ const nonceBytes = Buffer.from(challenge.nonceBase64, 'base64');
 const message = JSON.stringify({ action: 'nearstake.validator-profile.claim.v1', poolId: POOL_ID, ownerId: OWNER_ID, profile: profileFields });
 const signature = encodeBase58(nacl.sign.detached(nep413MessageHash({ message, recipient: challenge.recipient, nonce: nonceBytes }), keyPair.secretKey));
 
-// 3. Upload real media, then point the profile at the durable URL
+// 3. Upload real media, then point the profile at the durable URL.
+// Uploads must carry the pool's session nonce — first prove it's enforced.
+const unnonceResponse = await fetch(`${BASE_URL}/v1/uploads`, {
+  method: 'POST',
+  body: (() => {
+    const form = new FormData();
+    form.append('poolId', POOL_ID);
+    form.append('file', new Blob([tinyPng()], { type: 'image/png' }), 'card.png');
+    return form;
+  })(),
+});
+assert(unnonceResponse.status === 403, 'upload without a nonce is rejected with 403');
+
 const uploadResponse = await fetch(`${BASE_URL}/v1/uploads`, {
   method: 'POST',
   body: (() => {
     const form = new FormData();
     form.append('poolId', POOL_ID);
+    form.append('nonceId', challenge.nonceId);
+    form.append('nonceBase64', challenge.nonceBase64);
     form.append('file', new Blob([tinyPng()], { type: 'image/png' }), 'card.png');
     return form;
   })(),

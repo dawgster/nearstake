@@ -266,12 +266,26 @@ const SIGNATURES = [
 app.post('/v1/uploads', rateLimit('upload', 20, 60 * 60 * 1000), upload.single('file'), (request, response) => {
   const file = request.file;
   const poolId = request.body?.poolId;
+  const { nonceId, nonceBase64 } = request.body ?? {};
   if (!file?.buffer?.length) {
     response.status(400).json({ error: 'A file field is required.' });
     return;
   }
   if (!isAccountId(poolId)) {
     response.status(400).json({ error: 'poolId is required for upload accounting.' });
+    return;
+  }
+  // Bind every upload to a live publish intent for this exact pool. The nonce
+  // is validated but deliberately NOT consumed — the same one is still needed
+  // at publication. This does not prove key control by itself (nonces are
+  // requestable pre-proof); it makes every byte traceable to a pool-bound
+  // challenge and gives the orphan sweep a clean criterion.
+  const challenge = nonceId ? state.get(`nonces.${nonceId}`) : undefined;
+  if (!challenge
+    || challenge.poolId !== poolId
+    || challenge.nonceBase64 !== nonceBase64
+    || (challenge.expiresAt && new Date(challenge.expiresAt).getTime() < Date.now())) {
+    response.status(403).json({ error: 'Uploads require a valid nonce for this pool. Check the pool again to get one.' });
     return;
   }
   const signature = SIGNATURES.find((candidate) => candidate.test(file.buffer));
