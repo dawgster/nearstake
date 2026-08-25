@@ -5,7 +5,7 @@ import { verifyNep413Signature } from 'near-kit';
 import { useNearWallet } from 'near-connect-hooks';
 import { useDialog } from '@/hooks/useDialog';
 import { useDisplayableMediaUrl } from '@/hooks/useDisplayableMediaUrl';
-import { fetchProfileEventTotals, type ProfileEventTotals } from '@/lib/profileAnalytics';
+import { fetchProfileEventTotals, type ProfileEventDay, type ProfileEventTotals } from '@/lib/profileAnalytics';
 import { loadPublishedProfiles, profileServiceConfigured, publishValidatorProfile, requestProfileNonce } from '@/lib/profileRepository';
 import { putLocalMedia } from '@/lib/localMedia';
 import { uploadProfileMedia, validateMediaFile } from '@/lib/mediaUpload';
@@ -231,7 +231,10 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                 <div className="owner-reach">
                   <span>Shared-profile reach</span>
                   {eventTotals ? (
-                    <p><strong>{eventTotals.viewCount}</strong> link views · <strong>{eventTotals.stakeCount}</strong> instant stakes</p>
+                    <>
+                      <p><strong>{eventTotals.viewCount}</strong> link views · <strong>{eventTotals.stakeCount}</strong> instant stakes</p>
+                      {eventTotals.daily.length > 0 && <ReachChart daily={eventTotals.daily} />}
+                    </>
                   ) : (
                     <p>No reach numbers yet — they appear once the profile service has recorded visits.</p>
                   )}
@@ -314,4 +317,45 @@ function MediaPreview({ item, index }: { item: ProfileMedia; index: number }) {
   return item.kind === 'image'
     ? <img src={url} alt={`Profile preview ${index + 1}`} />
     : <video src={url} controls muted />;
+}
+
+/**
+ * Daily link views (ink) with instant stakes (tomato) stacked on top, last 14
+ * days. Zero-effort bars: a day with nothing still shows its slot, so gaps
+ * read as quiet days rather than missing data.
+ */
+function ReachChart({ daily }: { daily: ProfileEventDay[] }) {
+  const days = 14;
+  const byDate = new Map(daily.map((day) => [day.date, day]));
+  const series = Array.from({ length: days }, (_, index) => {
+    const date = new Date(Date.now() - (days - 1 - index) * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    return { date, view: byDate.get(date)?.view ?? 0, stake: byDate.get(date)?.stake ?? 0 };
+  });
+  const max = Math.max(1, ...series.map((day) => day.view + day.stake));
+  const width = 232;
+  const height = 46;
+  const slot = width / days;
+  const barWidth = Math.max(4, slot - 4);
+
+  return (
+    <svg role="img" aria-label={`Daily link views and stakes over the last ${days} days`} className="reach-chart" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+      {series.map((day, index) => {
+        const x = index * slot + (slot - barWidth) / 2;
+        const stakeHeight = (day.stake / max) * (height - 6);
+        const viewHeight = (day.view / max) * (height - 6);
+        return (
+          <g key={day.date}>
+            <rect x={x} y={height - viewHeight} width={barWidth} height={viewHeight} fill="var(--ink)" rx={1.5}>
+              <title>{`${day.date}: ${day.view} views`}</title>
+            </rect>
+            {day.stake > 0 && (
+              <rect x={x} y={height - viewHeight - stakeHeight} width={barWidth} height={stakeHeight} fill="var(--tomato)" rx={1.5}>
+                <title>{`${day.date}: ${day.stake} stakes`}</title>
+              </rect>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
 }

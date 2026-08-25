@@ -5,6 +5,10 @@ import { GAS_PER_STAKE_MANAGEMENT } from '@/config';
 import { formatYoctoNear } from '@/lib/allocation';
 import { beginOperation, markOperationUnknown, recordSubmittedOperation } from '@/lib/operations';
 import { usePoolsNetApy } from '@/hooks/usePoolsNetApy';
+import { usePoolsHistory } from '@/hooks/usePoolsHistory';
+import { measureCurrentEpochsPerYear } from '@/lib/validators';
+import { netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
+import { Sparkline } from '@/components/Sparkline';
 import {
   buildUnstakePlan,
   fetchStakingPortfolio,
@@ -62,6 +66,37 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
 
   const totals = useMemo(() => portfolioTotals(portfolio?.positions ?? []), [portfolio]);
   const netApyByPoolId = usePoolsNetApy((portfolio?.positions ?? []).map((position) => position.poolId));
+  const historyByPoolId = usePoolsHistory((portfolio?.positions ?? []).map((position) => position.poolId));
+  const [epochsPerYear, setEpochsPerYear] = useState<number>();
+  useEffect(() => { void measureCurrentEpochsPerYear().then(setEpochsPerYear).catch(() => undefined); }, []);
+
+  // Per-pool estimated net APY series from the history index, for sparklines.
+  const apySeriesByPoolId = useMemo(() => {
+    const series: Record<string, Array<number | undefined>> = {};
+    for (const [poolId, samples] of Object.entries(historyByPoolId)) {
+      series[poolId] = samples.map((sample) => netApyPercent({
+        feePercent: sample.feePercent,
+        performancePercent: sample.performancePercent,
+        rewardApyPercent: annualizeRewardApy(sample.rewardYocto, sample.stakeYocto, epochsPerYear),
+      }));
+    }
+    return series;
+  }, [historyByPoolId, epochsPerYear]);
+
+  // Staked-weighted net APY across the whole portfolio.
+  const weightedNetApy = useMemo(() => {
+    let sum = 0;
+    let totalWeight = 0;
+    for (const position of portfolio?.positions ?? []) {
+      const weight = Number(position.stakedBalanceYocto);
+      const apy = netApyByPoolId[position.poolId];
+      if (weight > 0 && apy !== undefined) {
+        sum += weight * apy;
+        totalWeight += weight;
+      }
+    }
+    return totalWeight > 0 ? sum / totalWeight : undefined;
+  }, [portfolio, netApyByPoolId]);
   const mixReady = shortlist.length > 0;
   const readyPositions = useMemo(() => (portfolio?.positions ?? []).filter(
     (position) => position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n,
@@ -204,6 +239,7 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
               <div><span>Earning</span><strong>{displayNear(totals.staked)} Ⓝ</strong><small>Currently staked</small></div>
               <div><span>Cooling down</span><strong>{displayNear(totals.unbonding)} Ⓝ</strong><small>Waiting four epochs</small></div>
               <div className={totals.withdrawable > 0n ? 'ready' : ''}><span>Ready</span><strong>{displayNear(totals.withdrawable)} Ⓝ</strong><small>Available to withdraw</small></div>
+              <div><span>Est. net APY</span><strong>{weightedNetApy === undefined ? '—' : `${weightedNetApy.toFixed(2)}%`}</strong><small>Staked-weighted estimate</small></div>
             </div>
 
             <div className="portfolio-source"><ShieldCheck size={16} /><p>Pool relationships via <a href="https://fastnear.com" target="_blank" rel="noreferrer">FastNEAR</a>; balances and availability verified directly against each staking-pool contract.</p></div>
@@ -232,7 +268,11 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
                         <div><span>Staked</span><strong>{displayNear(staked, 6)} Ⓝ</strong></div>
                         <div><span>Unstaked</span><strong>{displayNear(unstaked, 6)} Ⓝ</strong></div>
                         <div><span>Withdrawal</span><strong>{unstaked === 0n ? '—' : position.canWithdraw ? 'Available now' : 'After 4 epochs'}</strong></div>
-                        <div><span>Est. net APY</span><strong>{netApyByPoolId[position.poolId] === undefined ? '—' : `${netApyByPoolId[position.poolId].toFixed(2)}%`}</strong></div>
+                        <div><span>Est. net APY</span><strong>{netApyByPoolId[position.poolId] === undefined ? '—' : `${netApyByPoolId[position.poolId].toFixed(2)}%`}</strong>
+                          {(apySeriesByPoolId[position.poolId]?.filter((value) => value !== undefined).length ?? 0) > 1 && (
+                            <Sparkline values={apySeriesByPoolId[position.poolId]} width={110} height={26} label={`${position.poolId} estimated net APY trend`} className="position-sparkline" />
+                          )}
+                        </div>
                       </div>
 
                       {isManaged ? (

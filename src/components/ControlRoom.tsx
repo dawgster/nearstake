@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Actions, useNearWallet } from 'near-connect-hooks';
-import { Activity, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock3, ExternalLink, Gauge, LoaderCircle, RefreshCw, RotateCw, ShieldAlert, Target, Vote, Wallet, X } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock3, ExternalLink, Gauge, LoaderCircle, RefreshCw, RotateCw, ShieldAlert, Target, TrendingUp, Vote, Wallet, X } from 'lucide-react';
 import { GAS_PER_META_VOTE, META_POOL_REFRESH_DEPOSIT, META_POOL_VOTE_CONTRACT } from '@/config';
 import { formatYoctoNear } from '@/lib/allocation';
+import { getBalanceHistory, recordBalanceSnapshot } from '@/lib/balanceHistory';
 import { fetchMetaPoolVotingState, formatVotingPower, voteExpiryStatus, type MetaPoolVotingState } from '@/lib/metapool';
 import { beginOperation, dismissOperation, expireStaleOperations, listOperations, markOperationUnknown, reconcileOperations, recordSubmittedOperation, subscribeOperations, type OperationRecord, type OperationStatus } from '@/lib/operations';
 import { actualPortfolioImpact, calculatePortfolioDrift, diversificationImpact, getPortfolioTarget, subscribePortfolioTargets, type PortfolioTarget } from '@/lib/portfolioTargets';
 import { fetchStakingPortfolio, portfolioTotals, type StakingPortfolio } from '@/lib/stakingPortfolio';
+import { Sparkline } from '@/components/Sparkline';
 import type { ValidatorProfile } from '@/types';
 
 interface ControlRoomProps {
@@ -36,7 +38,7 @@ function operationIcon(status: OperationStatus) {
 }
 
 export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: ControlRoomProps) {
-  const { signedAccountId, signIn, signAndSendTransactions } = useNearWallet();
+  const { signedAccountId, signIn, signAndSendTransactions, getBalance } = useNearWallet();
   const [operations, setOperations] = useState<OperationRecord[]>([]);
   const [portfolio, setPortfolio] = useState<StakingPortfolio>();
   const [target, setTarget] = useState<PortfolioTarget>();
@@ -113,6 +115,29 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
 
   const positions = useMemo(() => portfolio?.positions ?? [], [portfolio]);
   const totals = useMemo(() => portfolioTotals(positions), [positions]);
+
+  // Daily total-worth snapshots: liquid + staked + unbonding, so moving NEAR
+  // into a pool shifts buckets without moving the line — only rewards do that.
+  const [balanceSeries, setBalanceSeries] = useState(() => (signedAccountId ? getBalanceHistory(signedAccountId) : []));
+  useEffect(() => {
+    setBalanceSeries(signedAccountId ? getBalanceHistory(signedAccountId) : []);
+  }, [signedAccountId]);
+
+  useEffect(() => {
+    if (!portfolio || !signedAccountId) return undefined;
+    let cancelled = false;
+    void getBalance(signedAccountId).then((liquid) => {
+      if (cancelled) return;
+      const onChainTotals = portfolioTotals(portfolio.positions);
+      setBalanceSeries(recordBalanceSnapshot(signedAccountId, (onChainTotals.staked + onChainTotals.unbonding + liquid).toString()));
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [getBalance, portfolio, signedAccountId]);
+
+  const growthSeries = useMemo(() => balanceSeries.map((snapshot) => Number(BigInt(snapshot.totalYocto) / 10n ** 18n) / 1000), [balanceSeries]);
+  const growthDelta = growthSeries.length >= 2
+    ? growthSeries.at(-1)! - growthSeries[0]
+    : undefined;
   const drift = useMemo(() => target ? calculatePortfolioDrift(positions, target) : [], [positions, target]);
   const actualImpact = useMemo(() => actualPortfolioImpact(positions), [positions]);
   const targetImpact = useMemo(() => target ? diversificationImpact(target.weights) : undefined, [target]);
@@ -217,6 +242,24 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
       </section>
 
       <div className="control-grid">
+        <section className="control-panel growth-panel">
+          <header><div><p className="kicker">Growth</p><h2>Your NEAR over time</h2></div><TrendingUp size={24} /></header>
+          {growthSeries.length >= 2 ? (
+            <div className="growth-chart">
+              <Sparkline values={growthSeries} width={560} height={90} label={`Total NEAR across the last ${growthSeries.length} daily snapshots`} className="growth-sparkline" />
+              <div className="growth-meta">
+                <span>{formatYoctoNear(BigInt(balanceSeries[0].totalYocto), 2)} Ⓝ first snapshot</span>
+                <strong className={growthDelta !== undefined && growthDelta >= 0 ? 'up' : 'down'}>
+                  {growthDelta !== undefined ? `${growthDelta >= 0 ? '+' : ''}${growthDelta.toFixed(3)} Ⓝ` : ''} {formatYoctoNear(BigInt(balanceSeries.at(-1)!.totalYocto), 2)} Ⓝ now
+                </strong>
+                <span>{balanceSeries.length} daily snapshot{balanceSeries.length === 1 ? '' : 's'}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="control-empty"><p>NearStake takes one snapshot per day of your liquid + staked + unbonding total, taken when you open the control room. The chart appears on your next visit.</p></div>
+          )}
+        </section>
+
         <section className="control-panel drift-panel">
           <header><div><p className="kicker">Target vs actual</p><h2>Portfolio drift</h2></div><Target size={24} /></header>
           {!target ? (

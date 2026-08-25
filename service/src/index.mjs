@@ -355,8 +355,16 @@ app.post('/v1/profile-events', rateLimit('event', 240, 60 * 1000), (request, res
     return;
   }
   const key = `events.${poolId}`;
-  const totals = state.get(key) || { viewCount: 0, stakeCount: 0 };
+  const totals = state.get(key) || { viewCount: 0, stakeCount: 0, daily: {} };
+  const today = new Date().toISOString().slice(0, 10);
   totals[kind === 'view' ? 'viewCount' : 'stakeCount'] += 1;
+  const day = totals.daily[today] || { view: 0, stake: 0 };
+  day[kind] += 1;
+  totals.daily[today] = day;
+  // Daily buckets are only needed for the recent-trend chart; keep 90 days.
+  for (const date of Object.keys(totals.daily)) {
+    if (date < new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)) delete totals.daily[date];
+  }
   state.set(key, totals);
   response.status(204).end();
 });
@@ -367,8 +375,12 @@ app.get('/v1/profile-events', rateLimit('events-read', 240, 60 * 1000), (request
     response.status(400).json({ error: 'poolId must be a valid account id.' });
     return;
   }
-  const totals = state.get(`events.${poolId}`) || { viewCount: 0, stakeCount: 0 };
-  response.json({ poolId, viewCount: totals.viewCount, stakeCount: totals.stakeCount });
+  const totals = state.get(`events.${poolId}`) || { viewCount: 0, stakeCount: 0, daily: {} };
+  const daily = Object.entries(totals.daily || {})
+    .map(([date, counts]) => ({ date, view: counts.view, stake: counts.stake }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-30);
+  response.json({ poolId, viewCount: totals.viewCount, stakeCount: totals.stakeCount, daily });
 });
 
 // ---------------------------------------------------------------------------

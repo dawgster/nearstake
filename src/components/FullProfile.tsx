@@ -5,7 +5,8 @@ import validatorWorlds from '@/assets/generated/validator-worlds.webp';
 import { useDialog } from '@/hooks/useDialog';
 import { useShareProfile } from '@/hooks/useShareProfile';
 import { compactStake } from '@/lib/allocation';
-import { formatFeeNote, formatNetApy, netApyPercent } from '@/lib/netApy';
+import { formatFeeNote, formatNetApy, netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
+import { Sparkline } from '@/components/Sparkline';
 import { fetchValidatorTrend, validatorHistoryConfigured, type ValidatorTrend } from '@/lib/validatorHistory';
 import { measureCurrentEpochsPerYear } from '@/lib/validators';
 import { InstantStake } from '@/components/InstantStake';
@@ -57,6 +58,7 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
 
   const [trend, setTrend] = useState<ValidatorTrend>();
   const [trendState, setTrendState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [epochsPerYear, setEpochsPerYear] = useState<number>();
   const historyAvailable = validatorHistoryConfigured();
   const accountId = validator?.accountId;
   // The hook resets its label when the account changes.
@@ -68,6 +70,13 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
     rewardApyPercent: validator.rewardApyPercent,
   }) : undefined;
 
+  // One estimated net APY per indexed epoch — the sparkline's raw material.
+  const netApySeries = useMemo(() => (trend?.samples ?? []).map((sample) => netApyPercent({
+    feePercent: sample.feePercent,
+    performancePercent: sample.performancePercent,
+    rewardApyPercent: annualizeRewardApy(sample.rewardYocto, sample.stakeYocto, epochsPerYear),
+  })), [trend, epochsPerYear]);
+
   useEffect(() => {
     if (!accountId || !historyAvailable) {
       setTrend(undefined);
@@ -78,8 +87,13 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
     setTrendState('loading');
     // Measured once per session, then shared by every profile opened after it.
     void measureCurrentEpochsPerYear()
+      .then((measured) => {
+        if (controller.signal.aborted) return;
+        setEpochsPerYear(measured);
+        return measured;
+      })
       .catch(() => undefined)
-      .then((epochsPerYear) => fetchValidatorTrend(accountId, { signal: controller.signal, epochsPerYear }))
+      .then((measured) => fetchValidatorTrend(accountId, { signal: controller.signal, epochsPerYear: measured }))
       .then((result) => {
         if (controller.signal.aborted) return;
         setTrend(result);
@@ -195,6 +209,11 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
                     ? `${trend.observedEpochs} epoch${trend.observedEpochs === 1 ? '' : 's'} indexed`
                     : 'Indexed epoch history'}</small>
                 </div>
+                {trendState === 'ready' && netApySeries.filter((value) => value !== undefined).length > 1 && (
+                  <div className="scorecard-sparkline">
+                    <Sparkline values={netApySeries} width={420} height={40} label={`Estimated net APY across ${trend?.observedEpochs ?? 0} indexed epochs`} />
+                  </div>
+                )}
                 {!historyAvailable ? (
                   <p>Multi-epoch history is served by the validator history service, which is not configured for this deployment. The current-epoch figures above come straight from mainnet.</p>
                 ) : trendState === 'loading' ? (

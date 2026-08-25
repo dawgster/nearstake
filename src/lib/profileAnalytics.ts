@@ -30,10 +30,18 @@ export function recordProfileEvent(poolId: string, kind: ProfileEventKind) {
   }
 }
 
+export interface ProfileEventDay {
+  date: string;
+  view: number;
+  stake: number;
+}
+
 export interface ProfileEventTotals {
   poolId: string;
   viewCount: number;
   stakeCount: number;
+  /** Last 30 days of counts, ascending — the reach chart's data. */
+  daily: ProfileEventDay[];
 }
 
 /**
@@ -51,12 +59,18 @@ export async function fetchProfileEventTotals(poolId: string): Promise<ProfileEv
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`Profile service returned HTTP ${response.status}.`);
-    const payload = await response.json() as { poolId?: unknown; viewCount?: unknown; stakeCount?: unknown };
+    const payload = await response.json() as { poolId?: unknown; viewCount?: unknown; stakeCount?: unknown; daily?: unknown };
     if (payload.poolId !== poolId) throw new Error('Profile service returned another validator.');
     if (typeof payload.viewCount !== 'number' || typeof payload.stakeCount !== 'number') {
       throw new Error('Profile service returned an invalid event total.');
     }
-    return { poolId, viewCount: payload.viewCount, stakeCount: payload.stakeCount };
+    const daily = Array.isArray(payload.daily)
+      ? payload.daily.filter((day): day is ProfileEventDay => {
+          const record = day as ProfileEventDay;
+          return typeof record?.date === 'string' && Number.isFinite(record?.view) && Number.isFinite(record?.stake);
+        })
+      : [];
+    return { poolId, viewCount: payload.viewCount, stakeCount: payload.stakeCount, daily };
   } finally {
     window.clearTimeout(timeoutId);
   }

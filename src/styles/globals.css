@@ -322,7 +322,8 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .portfolio-connect-card > p:not(.kicker) { max-width: 440px; margin: 13px 0 27px; color: var(--muted); font-size: 11px; line-height: 1.65; }
 .portfolio-layout { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(270px,.64fr); gap: 28px; align-items: start; }
 .portfolio-main { min-width: 0; }
-.portfolio-summary { display: grid; grid-template-columns: repeat(3,1fr); border: 1px solid var(--ink); background: #fffaf0; box-shadow: 6px 7px 0 rgba(20,20,17,.08); }
+.portfolio-summary { display: grid; grid-template-columns: repeat(4,1fr); border: 1px solid var(--ink); background: #fffaf0; box-shadow: 6px 7px 0 rgba(20,20,17,.08); }
+.position-sparkline { display: block; width: 100%; height: 26px; margin-top: 5px; color: var(--ink); }
 .portfolio-summary > div { min-width: 0; min-height: 132px; padding: 21px 23px 17px; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 .portfolio-summary > div:last-child { border: 0; }
 .portfolio-summary > div.ready { background: #dcebd0; }
@@ -546,6 +547,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .owner-reach { margin: -8px 0 18px; padding: 10px 12px; border: 1px dashed var(--line); }
 .owner-reach > span { display: block; font-family: var(--mono); text-transform: uppercase; font-size: 10px; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; }
 .owner-reach p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink); }
+.reach-chart { display: block; margin-top: 8px; max-width: 100%; }
 .gallery-heading { display: flex; justify-content: space-between; gap: 15px; align-items: end; margin: 4px 0 9px; }
 .gallery-heading span { display: block; font-family: var(--mono); font-size: 11px; text-transform: uppercase; }
 .gallery-heading small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
@@ -656,6 +658,18 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .epoch-scorecard > div:not(.scorecard-heading) > span { padding: 11px 12px; border-right: 1px solid var(--line); }
 .epoch-scorecard > div:not(.scorecard-heading) > span:last-child { border-right: 0; }
 .scorecard-apy { border-top: 1px solid var(--line); background: rgba(20,20,17,.04); }
+.scorecard-sparkline { padding: 10px 12px 6px; border-bottom: 1px solid var(--line); color: var(--ink); }
+.scorecard-sparkline svg { display: block; width: 100%; height: 40px; }
+.spark-up { color: var(--moss); }
+.spark-down { color: var(--tomato); }
+.growth-panel .growth-chart svg { display: block; width: 100%; height: 90px; color: var(--ink); }
+.growth-panel .growth-chart svg .spark-up { color: var(--moss); }
+.growth-panel .growth-chart svg .spark-down { color: var(--tomato); }
+.growth-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.growth-meta span { font-family: var(--mono); font-size: 10px; text-transform: uppercase; color: var(--muted); }
+.growth-meta strong { font-size: 15px; letter-spacing: -.02em; }
+.growth-meta strong.up { color: var(--moss); }
+.growth-meta strong.down { color: var(--tomato); }
 .epoch-scorecard small, .epoch-scorecard strong { display: block; }
 .epoch-scorecard small { color: var(--muted); font-family: var(--mono); font-size: 10px; text-transform: uppercase; }
 .epoch-scorecard strong { margin-top: 4px; font-size: 13px; }

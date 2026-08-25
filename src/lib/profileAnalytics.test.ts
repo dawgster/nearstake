@@ -74,6 +74,7 @@ describe('fetchProfileEventTotals', () => {
       poolId: 'aurora.poolv1.near',
       viewCount: 12,
       stakeCount: 3,
+      daily: [],
     });
     expect(fetchMock.mock.calls[0][0]).toBe('https://profiles.nearstake.test/v1/profile-events?poolId=aurora.poolv1.near');
   });
