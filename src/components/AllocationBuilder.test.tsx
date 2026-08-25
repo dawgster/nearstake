@@ -16,6 +16,7 @@ vi.mock('near-connect-hooks', () => ({
 
 vi.mock('@/lib/validators', () => ({
   verifyPoolCompatibility: vi.fn().mockResolvedValue({ ownerId: 'owner.near', feePercent: 5 }),
+  getPoolMetadata: vi.fn().mockResolvedValue({ ownerId: 'owner.near', feePercent: 5 }),
 }));
 
 const validator = (accountId: string, stakeSharePercent = 1): ValidatorProfile => ({

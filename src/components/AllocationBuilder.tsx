@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Actions, useNearWallet } from 'near-connect-hooks';
 import { ArrowLeft, BadgeCheck, CircleAlert, ExternalLink, Landmark, LoaderCircle, Plus, RotateCcw, ShieldCheck, Vote, Wallet } from 'lucide-react';
 import {
@@ -20,7 +20,7 @@ import {
 } from '@/lib/metapool';
 import { beginOperation, markOperationUnknown, recordSubmittedOperation, transactionHash } from '@/lib/operations';
 import { compareDistributionConcentration, diversificationImpact, savePortfolioTarget } from '@/lib/portfolioTargets';
-import { verifyPoolCompatibility } from '@/lib/validators';
+import { verifyPoolCompatibility, getPoolMetadata } from '@/lib/validators';
 import type { ValidatorProfile } from '@/types';
 
 interface AllocationBuilderProps {
@@ -62,6 +62,20 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [creatorSuggestionStatus, setCreatorSuggestionStatus] = useState<'idle' | 'checking' | 'error'>('idle');
   const weightAdjustmentRef = useRef<{ validatorId: string; baseline: Record<string, number> } | null>(null);
+
+  // The deck prefetches fees lazily for the visible card, so a fast-swiped
+  // shortlist arrives with fee-less validators and dash-for-APY rows. The
+  // builder fetches what is missing itself (shared cache, so it is instant
+  // for anything the deck already priced).
+  const [feeOverrides, setFeeOverrides] = useState<Record<string, number>>({});
+  useEffect(() => {
+    validators.filter((validator) => validator.feePercent === undefined).forEach((validator) => {
+      void getPoolMetadata(validator.accountId)
+        .then((metadata) => setFeeOverrides((current) => ({ ...current, [validator.accountId]: metadata.feePercent })))
+        .catch(() => undefined);
+    });
+  }, [validators]);
+  const feeFor = useCallback((validator: ValidatorProfile) => validator.feePercent ?? feeOverrides[validator.accountId], [feeOverrides]);
 
   useEffect(() => {
     if (!signedAccountId) {
@@ -153,7 +167,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
     for (const validator of validators) {
       const weight = weights[validator.accountId] ?? 0;
       const apy = netApyPercent({
-        feePercent: validator.feePercent,
+        feePercent: feeFor(validator),
         performancePercent: validator.uptime,
         rewardApyPercent: validator.rewardApyPercent,
       });
@@ -163,7 +177,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
       }
     }
     return totalWeight > 0 ? sum / totalWeight : undefined;
-  }, [validators, weights]);
+  }, [feeFor, validators, weights]);
   const impact = useMemo(() => diversificationImpact(weights), [weights]);
   const distributionComparison = useMemo(() => compareDistributionConcentration(
     weights,
@@ -458,7 +472,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
                       ? directAllocation ? `${formatYoctoNear(BigInt(directAllocation.amountYocto), 4)} Ⓝ` : '—'
                       : voteTarget ? `${formatVotingPower(BigInt(voteTarget.votingPower), 2)} VP` : '—'}</span></div>
                     <p className="weight-apy"><span>Est. net APY</span>{formatNetApy(netApyPercent({
-                      feePercent: validator.feePercent,
+                      feePercent: feeFor(validator),
                       performancePercent: validator.uptime,
                       rewardApyPercent: validator.rewardApyPercent,
                     }))}</p>
