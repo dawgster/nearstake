@@ -113,14 +113,44 @@ export class HistoryIndex {
     return { recorded: recorded > 0, recordedCount: recorded, epochStartHeight, fees };
   }
 
+  /**
+   * Fills the fee cache for pools we have not priced yet and patches stored
+   * samples whose fee was missing when they were recorded — otherwise the
+   * first epoch after a fresh deploy stays fee-less forever.
+   */
+  async backfillAndPatchFees() {
+    const set = await this.fetchValidatorSet();
+    const pools = set.current_validators.filter((validator) => validator.account_id.includes('.pool'));
+    await this.backfillFees(pools.map((validator) => validator.account_id));
+    let patched = 0;
+    this.store.update((data) => {
+      for (const validator of pools) {
+        // The store keeps flat dot-path keys, not nested objects.
+        const feePercent = data[`fees.${validator.account_id}`];
+        if (feePercent === undefined) continue;
+        const series = data[`samples.${validator.account_id}`] ?? [];
+        for (const sample of series) {
+          if (sample.feePercent === undefined) {
+            sample.feePercent = feePercent;
+            patched += 1;
+          }
+        }
+      }
+    });
+    if (patched > 0) console.log(`[history] patched ${patched} samples with cached fees`);
+    return patched;
+  }
+
   start() {
-    // Snapshot immediately on boot (covers fresh deploys), then poll.
+    // Snapshot immediately on boot (covers fresh deploys), then poll. Every
+    // tick also retries missing fees so early samples heal themselves.
     const tick = () => {
       if (this.polling) return;
       this.polling = true;
       this.snapshotIfNewEpoch()
-        .then((result) => {
+        .then(async (result) => {
           if (result.recorded) console.log(`[history] recorded epoch ${result.epochStartHeight} (${result.recordedCount} validators)`);
+          await this.backfillAndPatchFees();
         })
         .catch((error) => console.error('[history]', error.message))
         .finally(() => {

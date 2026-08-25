@@ -28,6 +28,12 @@ export class JsonStore {
     return value;
   }
 
+  /** Applies many mutations with a single flush at the end. */
+  update(mutator) {
+    mutator(this.#data);
+    this.flush();
+  }
+
   delete(key) {
     delete this.#data[key];
     this.flush();

@@ -67,6 +67,23 @@ describe('HistoryIndex', () => {
     assert.equal(index.historyFor('big.pool.near', 30).length, 1);
   });
 
+  it('patches stored samples once a missing fee lands in the cache', async () => {
+    const index = new HistoryIndex(dataDir, 'http://rpc.test');
+    // First snapshot: the fee query fails for big.pool.near.
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      if (body.method === 'validators') return { json: async () => ({ result: validatorSet }) };
+      return { json: async () => ({ error: 'temporarily unavailable' }) };
+    };
+    await index.snapshotIfNewEpoch();
+    assert.equal(index.historyFor('big.pool.near', 30)[0].feePercent, undefined);
+
+    // Later tick: the fee query works and the stored sample heals.
+    globalThis.fetch = stubFetch(10);
+    await index.backfillAndPatchFees();
+    assert.equal(index.historyFor('big.pool.near', 30)[0].feePercent, 10);
+  });
+
   it('serves the newest samples up to the requested limit', async () => {
     const index = new HistoryIndex(dataDir, 'http://rpc.test');
     await index.snapshotIfNewEpoch();
