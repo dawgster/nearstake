@@ -35,8 +35,8 @@ export function rewardApyPercent(
  *
  * Primary path: the gross yield implied by rewards the protocol actually paid
  * this validator last epoch (see `rewardApyPercent`) — real on-chain data, not
- * a network average. Fallback path when those rewards are unavailable (demo
- * snapshot, missing entry): an approximate protocol yield scaled by epoch
+ * a network average. Fallback path when the RPC exposes no rewards for this
+ * validator this epoch: an approximate protocol yield scaled by epoch
  * performance.
  *
  * Performance only scales the fallback path — rewards actually paid already

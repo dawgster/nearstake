@@ -11,7 +11,7 @@ import { resolveProfileMedia } from '@/lib/profileRepository';
 import { formatEta, useEpochClock } from '@/hooks/useEpochClock';
 import { clearSession, readSession, restoreDeckOrder, writeSession, type DiscoverySession } from '@/lib/session';
 import { addToShortlist, shortlistAtCapacity } from '@/lib/shortlist';
-import { fetchSharedValidator, fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
+import { fetchSharedValidator, fetchValidatorFeed, getPoolMetadata, MIN_PERFORMANCE_PERCENT, reshuffleValidatorDeck } from '@/lib/validators';
 import { dropLegacyLocalHistory } from '@/lib/validatorHistory';
 import type { DiscoveryView, SavedValidatorProfile, ValidatorFeed, ValidatorProfile } from '@/types';
 
@@ -385,7 +385,7 @@ const Home = () => {
       <main id="main-content" className="discover-layout">
         <section className="intro-column">
           <div className="intro-copy">
-            <div className="live-label"><span className={feed?.live ? 'live' : ''} /> {!feed ? 'Connecting to mainnet' : feed.live ? 'Mainnet · live epoch' : 'Demo snapshot'}</div>
+            <div className="live-label"><span className={feed ? 'live' : ''} /> {feed ? 'Mainnet · live epoch' : loadingError ? 'Mainnet unreachable' : 'Connecting to mainnet'}</div>
             <h1>Don’t just stake.<br /><em>Date around.</em></h1>
             <p>Meet active NEAR validators. Ten right-swipes is the suggested mix—go past it if you like. Eight of every ten cards are long-tail pools: the network doesn’t need more stake where it already sits.</p>
           </div>
@@ -397,7 +397,13 @@ const Home = () => {
                 were the figure. */}
             <div><p className="kicker">Excluded capture line · 33%</p>{feed?.capture33Count
               ? <strong>{feed.capture33Count} validators</strong>
-              : <strong className="value-pending"><span className="value-skeleton" /></strong>}<small>{feed?.capture33Count ? `The top ${feed.capture33Count} currently reach one-third of active stake, so NearStake removes them from discovery.` : 'Calculating and excluding the smallest top-validator coalition that reaches one-third of active stake.'}</small></div>
+              : loadingError
+                ? <strong className="value-unavailable">Unavailable</strong>
+                : <strong className="value-pending"><span className="value-skeleton" /></strong>}<small>{feed?.capture33Count
+              ? `The top ${feed.capture33Count} currently reach one-third of active stake, so NearStake removes them from discovery.`
+              : loadingError
+                ? 'The coalition is measured from the live validator set, which could not be read.'
+                : 'Calculating and excluding the smallest top-validator coalition that reaches one-third of active stake.'}</small></div>
           </div>
 
           <div className="how-it-works">
@@ -418,7 +424,7 @@ const Home = () => {
               ? targetReached
                 ? `${likedIds.length} matches · ${currentIndex} seen`
                 : `${likedIds.length} of ${SHORTLIST_TARGET} matches · ${currentIndex} seen`
-              : 'Randomizing stake bands'}</span></div>
+              : loadingError ? 'No deck to shuffle' : 'Randomizing stake bands'}</span></div>
             {feed?.epochStartHeight !== undefined && epochClock.progress !== undefined && (
               <span
                 className={`epoch-pulse${epochClock.rolled ? ' rolled' : ''}`}
@@ -440,6 +446,14 @@ const Home = () => {
 
           {loadingError && (
             <div className="loading-card error-card" role="alert"><h2>We lost the signal.</h2><p>{loadingError}</p><button type="button" onClick={() => void loadFeed()}>Try again</button></div>
+          )}
+
+          {feed && validators.length === 0 && (
+            <div className="loading-card empty-set-card" role="status">
+              <h2>No pools to deal.</h2>
+              <p>Mainnet answered for epoch {feed.epochStartHeight.toLocaleString()}, but none of its validators are eligible right now: a compatible staking pool, outside the capture coalition, at {MIN_PERFORMANCE_PERCENT}% performance or better.</p>
+              <button type="button" onClick={() => void loadFeed()}>Check again</button>
+            </div>
           )}
 
           <AnimatePresence mode="wait" initial={false} custom={swipeDirection}>
@@ -468,7 +482,7 @@ const Home = () => {
               hidden below 1100px, but the arrow keys still work there. */}
           {currentValidator && <p className="keyboard-hint"><kbd>←</kbd><kbd>→</kbd> works too</p>}
 
-          {feed && !currentValidator && (
+          {feed && validators.length > 0 && !currentValidator && (
             <div className="end-card">
               <span className="end-spark"><Sparkles size={28} /></span>
               <p className="kicker">Full validator set explored</p>

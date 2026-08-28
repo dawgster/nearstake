@@ -146,6 +146,7 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
    carries the meaning, so the bar itself is decoration. */
 .capture-card .value-pending { display: grid; align-items: center; height: 1em; }
 .value-skeleton { display: block; width: 8ch; height: .62em; background: var(--line); }
+.capture-card .value-unavailable { color: var(--muted); }
 .how-it-works { border-top: 1px solid var(--ink); padding-top: 17px; max-width: 405px; }
 .how-it-works ol { margin: 0; padding: 0; list-style: none; }
 .how-it-works li { display: grid; grid-template-columns: 34px 1fr; gap: 11px; padding: 11px 0; border-bottom: 1px solid var(--line); }
@@ -261,7 +262,11 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .loading-card svg { color: var(--tomato); }
 .loading-card h2, .end-card h2 { margin: 18px 0 7px; font-size: 34px; letter-spacing: -.04em; }
 .loading-card p, .end-card > p { color: var(--muted); font-size: 12px; line-height: 1.55; max-width: 330px; }
-.loading-card button { border: 1px solid var(--ink); background: var(--saffron); padding: 10px 16px; font-weight: 700; cursor: pointer; }
+.loading-card button { min-height: 44px; border: 1px solid var(--ink); background: var(--saffron); padding: 10px 16px; font-weight: 700; cursor: pointer; }
+/* The chain answered and the answer was "nothing eligible" — a real result,
+   so it reads as a state rather than as a failure. */
+.empty-set-card { border-style: dashed; }
+.empty-set-card p { max-width: 380px; margin-bottom: 20px; }
 .route-loading { min-height: calc(100vh - 76px); display: grid; place-items: center; align-content: center; gap: 10px; padding: 32px; text-align: center; }
 .route-loading svg { color: var(--tomato); }
 .route-loading strong { font-size: 18px; }

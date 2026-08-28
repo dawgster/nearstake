@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { bandForStakeShare, candidatesAcrossStakeBands, excludeCaptureCoalition, healthyPoolsByStake, orderCandidatesAcrossStakeBands, performancePercent } from './validators';
+import { describe, expect, it, vi } from 'vitest';
+import { bandForStakeShare, candidatesAcrossStakeBands, excludeCaptureCoalition, fetchValidatorFeed, healthyPoolsByStake, orderCandidatesAcrossStakeBands, performancePercent, readOnlyNear } from './validators';
 import { totalStake } from '@/lib/stakeStats';
 import type { StakeBand } from '@/types';
 
@@ -133,5 +133,48 @@ describe('validator health', () => {
   it('ignores accounts that are not staking pools', () => {
     const notAPool = validator({ account_id: 'someone.near', num_expected_endorsements: 100, num_produced_endorsements: 100 });
     expect(healthyPoolsByStake([notAPool])).toEqual([]);
+  });
+});
+
+// The product signs real staking transactions from whatever this deck deals,
+// so an unreachable or thin chain must produce a visible failure rather than
+// plausible-looking numbers. These two tests exist to keep the demo fallback
+// that used to live here from coming back.
+describe('fetchValidatorFeed never invents a validator set', () => {
+  const NEAR = 10n ** 24n;
+  const pool = (id: string, stakeNear: bigint) => ({
+    account_id: id,
+    stake: (stakeNear * NEAR).toString(),
+    num_produced_blocks: 100,
+    num_expected_blocks: 100,
+    num_produced_chunks: 100,
+    num_expected_chunks: 100,
+  });
+
+  it('rejects when the validators RPC is unreachable', async () => {
+    vi.spyOn(readOnlyNear.rpc, 'call').mockRejectedValue(new Error('mainnet unreachable'));
+    await expect(fetchValidatorFeed()).rejects.toThrow('mainnet unreachable');
+  });
+
+  it('deals exactly the eligible pools the chain returned, however few', async () => {
+    // 50/20/20/10: the largest alone passes the 33% capture line, so it is
+    // excluded and three eligible pools remain — well under the four that the
+    // old code treated as too thin to show.
+    vi.spyOn(readOnlyNear.rpc, 'call').mockResolvedValue({
+      epoch_start_height: 999_111_222,
+      current_validators: [
+        pool('biggest.pool.near', 50n),
+        pool('second.pool.near', 20n),
+        pool('third.pool.near', 20n),
+        pool('fourth.pool.near', 10n),
+      ],
+    });
+
+    const feed = await fetchValidatorFeed();
+
+    expect(feed.epochStartHeight).toBe(999_111_222);
+    expect([...feed.validators.map((validator) => validator.accountId)].sort()).toEqual([
+      'fourth.pool.near', 'second.pool.near', 'third.pool.near',
+    ]);
   });
 });

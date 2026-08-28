@@ -44,7 +44,6 @@ export interface ValidatorFeed {
   validators: ValidatorProfile[];
   creatorValidator?: ValidatorProfile;
   epochStartHeight: number;
-  live: boolean;
   capture33Count?: number;
   totalStakeYocto?: string;
 }

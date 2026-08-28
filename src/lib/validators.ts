@@ -45,7 +45,7 @@ const deckQuotas: Record<StakeBand, number> = {
   emerging: 8,
 };
 
-const MIN_PERFORMANCE_PERCENT = 98;
+export const MIN_PERFORMANCE_PERCENT = 98;
 
 // Band cuts as a share of eligible stake. Deliberately top-heavy: half the
 // stake sits with the handful of largest eligible pools, so putting the
@@ -128,16 +128,6 @@ export function measureCurrentEpochsPerYear(): Promise<number> {
   return currentEpochsPerYear;
 }
 
-const fallbackValidators: RpcValidator[] = [
-  { account_id: 'bisontrails2.poolv1.near', stake: '30537546194965435817402727581986', num_produced_blocks: 1557, num_expected_blocks: 1557, num_produced_chunks: 9803, num_expected_chunks: 9834 },
-  { account_id: 'figment.poolv1.near', stake: '29069805279185737490123130133642', num_produced_blocks: 1361, num_expected_blocks: 1361, num_produced_chunks: 7021, num_expected_chunks: 7024 },
-  { account_id: 'binancenode1.poolv1.near', stake: '23645285777900635186256900100811', num_produced_blocks: 1182, num_expected_blocks: 1182, num_produced_chunks: 5937, num_expected_chunks: 5937 },
-  { account_id: 'bitwise_1.poolv1.near', stake: '21578711984563569833447352234028', num_produced_blocks: 1052, num_expected_blocks: 1052, num_produced_chunks: 14558, num_expected_chunks: 14558 },
-  { account_id: 'zavodil.poolv1.near', stake: '19953852278799433010769558644179', num_produced_blocks: 996, num_expected_blocks: 996, num_produced_chunks: 7954, num_expected_chunks: 7956 },
-  { account_id: 'sumerian.poolv1.near', stake: '18545567860049701534153155568705', num_produced_blocks: 915, num_expected_blocks: 915, num_produced_chunks: 9799, num_expected_chunks: 9805 },
-  { account_id: 'ledgerbyfigment.poolv1.near', stake: '18035004063172717202739285839842', num_produced_blocks: 891, num_expected_blocks: 891, num_produced_chunks: 8421, num_expected_chunks: 8434 },
-  { account_id: 'liver.pool.near', stake: '16244509269006059852888097321886', num_produced_blocks: 820, num_expected_blocks: 820, num_produced_chunks: 4050, num_expected_chunks: 4050 },
-];
 
 function isPool(accountId: string) {
   return accountId.includes('.pool');
@@ -336,14 +326,6 @@ function toProfile(
   };
 }
 
-export function fallbackValidatorFeed(): ValidatorFeed {
-  return {
-    validators: shuffled(fallbackValidators).map((validator, index) => toProfile(validator, index + 1, 'established')),
-    epochStartHeight: 207805934,
-    live: false,
-  };
-}
-
 interface ValidatorSetIndex {
   allRanked: RpcValidator[];
   rankByAccountId: Map<string, number>;
@@ -354,12 +336,12 @@ interface ValidatorSetIndex {
   rewardByAccountId?: Map<string, string>;
 }
 
-function indexValidatorSet(response: ValidatorsResponse, live: boolean): ValidatorSetIndex {
+function indexValidatorSet(response: ValidatorsResponse): ValidatorSetIndex {
   const allRanked = [...response.current_validators].sort(byStakeDescending);
   // One pass instead of a findIndex per card.
   const rankByAccountId = new Map(allRanked.map((validator, index) => [validator.account_id, index + 1]));
   const networkTotal = totalStake(allRanked.map((validator) => validator.stake));
-  const capture33Count = live ? validatorsToReachStakeShare(allRanked.map((validator) => validator.stake)) : undefined;
+  const capture33Count = validatorsToReachStakeShare(allRanked.map((validator) => validator.stake));
   const healthyPools = healthyPoolsByStake(excludeCaptureCoalition(allRanked, capture33Count));
   const eligibleTotal = totalStake(healthyPools.map((validator) => validator.stake));
   const rewards = response.validator_reward_paid_prev_epoch;
@@ -374,19 +356,23 @@ function indexValidatorSet(response: ValidatorsResponse, live: boolean): Validat
   };
 }
 
+/**
+ * The current eligible validator set, or a thrown error.
+ *
+ * There is deliberately no offline or demo path. This function once answered
+ * an unreachable RPC with a hardcoded set of eight real mainnet account IDs
+ * carrying long-stale stake and performance figures, and answered a live but
+ * thin result the same way while keeping the real epoch height. Both put
+ * numbers on screen that no chain had reported, and the deck those numbers
+ * feed ends in a signed staking transaction. Whatever mainnet returns is what
+ * gets dealt — including nothing at all; the caller renders the failure.
+ */
 export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
-  let response: ValidatorsResponse;
-  let live = true;
-  try {
-    response = await readOnlyNear.rpc.call<ValidatorsResponse>('validators', [null]);
-  } catch {
-    live = false;
-    response = { epoch_start_height: 207805934, current_validators: fallbackValidators };
-  }
+  const response = await readOnlyNear.rpc.call<ValidatorsResponse>('validators', [null]);
 
-  const { allRanked, rankByAccountId, networkTotal, capture33Count, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response, live);
+  const { allRanked, rankByAccountId, networkTotal, capture33Count, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response);
   // Measured once per epoch and reused for every card's reward-based APY.
-  const epochsPerYear = live && rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
+  const epochsPerYear = rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
   const rewardApyFor = (accountId: string) => annualizeRewardApy(
     rewardByAccountId?.get(accountId),
     allRanked.find((validator) => validator.account_id === accountId)?.stake ?? '0',
@@ -400,7 +386,7 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
   }
   const candidates = candidatesAcrossStakeBands(healthyPools, eligibleTotal);
   const randomizedDeck = orderCandidatesAcrossStakeBands(candidates);
-  const creatorSource = live ? allRanked.find((validator) => validator.account_id === CREATOR_POOL_ID && !validator.is_slashed) : undefined;
+  const creatorSource = allRanked.find((validator) => validator.account_id === CREATOR_POOL_ID && !validator.is_slashed);
   // Banded against the same healthy-pool population as the deck, so the creator
   // card can never claim a different band than a pool of the same size.
   const creatorStakeAbove = creatorSource
@@ -422,27 +408,18 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
     validator,
     rankByAccountId.get(validator.account_id) ?? 0,
     band,
-    live ? networkTotal : undefined,
+    networkTotal,
     undefined,
     savedProfiles[validator.account_id],
     rewardApyFor(validator.account_id),
   ));
 
-  if (validators.length < 4 && live) {
-    return {
-      ...fallbackValidatorFeed(),
-      creatorValidator,
-      epochStartHeight: response.epoch_start_height,
-    };
-  }
-
   const feed: ValidatorFeed = {
     validators,
     creatorValidator,
     epochStartHeight: response.epoch_start_height,
-    live,
     capture33Count,
-    totalStakeYocto: live ? networkTotal.toString() : undefined,
+    totalStakeYocto: networkTotal.toString(),
   };
   return feed;
 }
@@ -459,7 +436,7 @@ export async function fetchSharedValidators(accountIds: string[]): Promise<Recor
   } catch {
     return {};
   }
-  const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response, true);
+  const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response);
   const epochsPerYear = rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
   let savedProfiles: Record<string, SavedValidatorProfile> = {};
   try {
@@ -514,7 +491,7 @@ export async function fetchSharedValidator(accountId: string): Promise<Validator
   } catch {
     return undefined;
   }
-  const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response, true);
+  const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response);
   const epochsPerYear = rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
   const target = allRanked.find((validator) => validator.account_id === accountId);
   if (!target || target.is_slashed || !isPool(accountId)) return undefined;
