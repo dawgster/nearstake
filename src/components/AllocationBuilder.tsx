@@ -634,9 +634,11 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
               <div className="mix-share-heading">
                 <div><p className="kicker">Show it off</p><h2>Share this mix</h2></div>
                 <div className="quest-pills">
+                  {/* The badge icon, not the fill, is what says "earned" —
+                      matching the shared mix page. */}
                   {shareQuests.map((quest) => (
                     <span key={quest.id} className={`quest-pill${quest.earned ? ' earned' : ''}`} title={quest.earned ? 'Earned by this mix' : 'Not earned yet — adjust the mix'}>
-                      {quest.label}
+                      {quest.earned ? <BadgeCheck size={13} /> : null} {quest.label}
                     </span>
                   ))}
                 </div>

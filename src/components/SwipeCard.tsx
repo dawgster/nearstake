@@ -42,6 +42,10 @@ export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: 
       <motion.article
         className={`profile-card accent-${validator.accent}`}
         style={{ x, rotate }}
+        // `drag` makes the card focusable. There is no keyboard drag to reach,
+        // and the arrow keys are handled on the window, so the stop only put
+        // the whole card in the tab order to announce it and do nothing.
+        tabIndex={-1}
         drag="x"
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.92}
@@ -56,8 +60,11 @@ export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: 
           window.setTimeout(() => { dragged.current = false; }, 0);
         }}
       >
-        <motion.div className="swipe-stamp stamp-like" style={{ opacity: likeOpacity }}>SHORTLIST</motion.div>
-        <motion.div className="swipe-stamp stamp-pass" style={{ opacity: passOpacity }}>PASS</motion.div>
+        {/* Drag feedback only. Opacity does not take them out of the
+            accessibility tree, so without this every card is announced as
+            "SHORTLIST PASS" before its own content. */}
+        <motion.div className="swipe-stamp stamp-like" style={{ opacity: likeOpacity }} aria-hidden="true">SHORTLIST</motion.div>
+        <motion.div className="swipe-stamp stamp-pass" style={{ opacity: passOpacity }} aria-hidden="true">PASS</motion.div>
 
         <div className="card-media" style={validator.mediaKind !== 'video' ? {
           backgroundImage: `linear-gradient(180deg, transparent 45%, rgba(12, 12, 10, .86) 100%), url(${validator.mediaUrl || validatorWorlds})`,

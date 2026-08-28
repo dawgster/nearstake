@@ -439,7 +439,7 @@ const Home = () => {
           )}
 
           {loadingError && (
-            <div className="loading-card error-card"><h2>We lost the signal.</h2><p>{loadingError}</p><button type="button" onClick={() => void loadFeed()}>Try again</button></div>
+            <div className="loading-card error-card" role="alert"><h2>We lost the signal.</h2><p>{loadingError}</p><button type="button" onClick={() => void loadFeed()}>Try again</button></div>
           )}
 
           <AnimatePresence mode="wait" initial={false} custom={swipeDirection}>

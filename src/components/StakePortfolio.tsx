@@ -269,6 +269,11 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
               <div><span>Est. net APY</span><strong>{weightedNetApy === undefined ? '—' : `${weightedNetApy.toFixed(2)}%`}</strong><small>Staked-weighted estimate</small></div>
             </div>
 
+            {weightedNetApy !== undefined && totals.staked > 0n && (
+              /* Visible rather than tooltip-only: on touch there is no hover,
+                 and "this number is an estimate" is not optional detail. */
+              <p className="estimate-note">Earning streams an <strong>estimate</strong> at {weightedNetApy.toFixed(2)}% net APY and is re-anchored to your real balances on every refresh. Actual NEAR rewards post once per epoch.</p>
+            )}
             <div className="portfolio-source"><ShieldCheck size={16} /><p>Pool relationships via <a href="https://fastnear.com" target="_blank" rel="noreferrer">FastNEAR</a>; balances and availability verified directly against each staking-pool contract.</p></div>
             {portfolio?.warning && <div className="portfolio-warning"><CircleAlert size={16} /><p>{portfolio.warning}</p></div>}
             {error && <div className="plan-error" role="alert">{error}</div>}

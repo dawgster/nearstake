@@ -307,6 +307,11 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
                 </strong>
                 <span>{balanceSeries.length} daily snapshot{balanceSeries.length === 1 ? '' : 's'}</span>
               </div>
+              {accruing.streaming && growthNow !== undefined && (
+                /* The disclosure the design system requires: visible, not only
+                   in a tooltip that touch and keyboard users never open. */
+                <p className="estimate-note">The live figure streams an <strong>estimate</strong> at {weightedNetApy?.toFixed(2)}% net APY and is re-anchored to your real balances on every refresh. Actual NEAR rewards post once per epoch.</p>
+              )}
               {realizedYield.total > 0n && (
                 <p className="realized-yield">
                   <strong>≈ {formatYoctoNear(realizedYield.total, 4)} Ⓝ earned</strong> across your pools over the last {realizedYield.epochsConsidered} indexed epochs — your share of their actually paid rewards, after fees.
@@ -333,6 +338,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
                   <em>{row.direction === 'over' ? `${displayNear(BigInt(row.differenceYocto))} to unbond` : row.direction === 'under' ? `${displayNear(BigInt(row.differenceYocto))} to add` : 'Balanced'}</em>
                 </div>
               ))}
+              {drift.length > 8 && <p className="list-truncation">Showing the 8 largest drifts of {drift.length} pools.</p>}
               <div className="staged-warning"><Clock3 size={16} /><p>Rebalance is staged: unstake excess, wait four epochs, withdraw, then add to underweight pools. NearStake never presents that as one atomic trade.</p></div>
               <button className="panel-action" type="button" onClick={onOpenPortfolio}>Manage rebalance stages <ArrowRight size={15} /></button>
             </div>
@@ -366,6 +372,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
                   </div>
                 );
               })}
+              {voteDrift.length > 8 && <p className="list-truncation">Showing the 8 largest drifts of {voteDrift.length} validators.</p>}
               <div className="staged-warning"><Vote size={16} /><p>Meta Pool decides validator eligibility and applies vote-directed delegation gradually, so actual voting power can trail a target that was submitted successfully.</p></div>
               <button className="panel-action" type="button" onClick={onBuildMix} disabled={!shortlist.length}>Adjust the vote mix <ArrowRight size={15} /></button>
             </div>
@@ -391,6 +398,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
                   </div>
                 </article>
               ))}
+              {operations.length > 10 && <p className="list-truncation">Showing the 10 most recent of {operations.length} recorded operations.</p>}
               <button className="panel-action" type="button" onClick={() => void reconcile()} disabled={reconciling}><RefreshCw className={reconciling ? 'spin' : ''} size={14} /> Check NEAR finality</button>
             </div>
           )}
