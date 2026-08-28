@@ -24,17 +24,43 @@ export class HistoryIndex {
     this.rpcUrl = rpcUrl;
     this.store = new JsonStore(path.join(dataDir, 'history.json'), { lastEpochHeight: 0, fees: {}, samples: {}, feeChanges: [] });
     this.polling = false;
+    this.measuredEpochsPerYear = undefined;
   }
 
-  async fetchValidatorSet() {
+  /** Measured once per snapshot; undefined until the first one succeeds. */
+  epochsPerYear() {
+    return this.measuredEpochsPerYear;
+  }
+
+  async measureEpochsPerYear(epochStartHeight) {
+    try {
+      const blocks = 43200; // protocol constant
+      const [current, previous] = await Promise.all([
+        this.rpcCall('block', { block_id: epochStartHeight }),
+        this.rpcCall('block', { block_id: epochStartHeight - blocks }),
+      ]);
+      const seconds = Number(BigInt(current.header.timestamp) - BigInt(previous.header.timestamp)) / 1e9;
+      if (Number.isFinite(seconds) && seconds > 0) this.measuredEpochsPerYear = 365 * 24 * 60 * 60 / seconds;
+    } catch {
+      // Keep the previous measurement; a missed read beats a guessed one.
+    }
+  }
+
+  async rpcCall(method, params) {
     const response = await fetch(this.rpcUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 'nearstake-history', method: 'validators', params: [null] }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 'nearstake-history', method, params }),
     });
     const json = await response.json();
-    if (!json?.result?.current_validators) throw new Error('validators RPC returned no set.');
+    if (!json?.result) throw new Error(`${method} RPC failed.`);
     return json.result;
+  }
+
+  async fetchValidatorSet() {
+    const json = await this.rpcCall('validators', [null]);
+    if (!json?.current_validators) throw new Error('validators RPC returned no set.');
+    return json;
   }
 
   async fetchFeePercent(poolId) {
@@ -126,6 +152,7 @@ export class HistoryIndex {
 
     const capturedAt = new Date().toISOString();
     const poolIds = ranked.map((validator) => validator.account_id).filter((accountId) => accountId.includes('.pool'));
+    await this.measureEpochsPerYear(epochStartHeight);
     const feeChanges = await this.refreshFees(poolIds, epochStartHeight, capturedAt);
 
     let recorded = 0;
@@ -157,6 +184,10 @@ export class HistoryIndex {
 
   recentFeeChanges(limit) {
     return (this.store.get('feeChanges') ?? []).slice(0, limit);
+  }
+
+  latestSample(accountId) {
+    return (this.store.get(`samples.${accountId}`) ?? []).at(-1);
   }
 
   /**
@@ -193,7 +224,7 @@ export class HistoryIndex {
     const tick = () => {
       if (this.polling) return;
       this.polling = true;
-      this.snapshotIfNewEpoch()
+      this.snapshotWithHooks()
         .then(async (result) => {
           if (result.recorded) console.log(`[history] recorded epoch ${result.epochStartHeight} (${result.recordedCount} validators)`);
           await this.backfillAndPatchFees();
@@ -206,6 +237,22 @@ export class HistoryIndex {
     tick();
     const timer = setInterval(tick, POLL_INTERVAL_MS);
     timer.unref?.();
+  }
+
+  /** Called with detected fee changes after each snapshot; set by the server for push. */
+  onFeeChanges = undefined;
+
+  /** Overridden snapshot hook point so detected changes can be published. */
+  async snapshotWithHooks() {
+    const result = await this.snapshotIfNewEpoch();
+    if (result.recorded && result.feeChanges?.length && typeof this.onFeeChanges === 'function') {
+      try {
+        this.onFeeChanges(result.feeChanges);
+      } catch {
+        // A broken subscriber must not break the poller.
+      }
+    }
+    return result;
   }
 
   historyFor(accountId, limit) {

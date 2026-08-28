@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Actions, useNearWallet } from 'near-connect-hooks';
-import { ArrowLeft, BadgeCheck, CircleAlert, ExternalLink, Landmark, LoaderCircle, Plus, RotateCcw, ShieldCheck, Vote, Wallet } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, CircleAlert, Copy, ExternalLink, Landmark, LoaderCircle, Plus, RotateCcw, Share2, ShieldCheck, Vote, Wallet } from 'lucide-react';
 import {
   GAS_PER_META_VOTE,
   GAS_PER_STAKE,
@@ -10,6 +10,8 @@ import {
 } from '@/config';
 import { addAllocationWeight, buildAllocations, evenWeights, formatYoctoNear, parseNearToYocto, rebalanceWeights } from '@/lib/allocation';
 import { formatNetApy, netApyPercent } from '@/lib/netApy';
+import { computeMixQuests } from '@/lib/quests';
+import { createMix, mixSharingConfigured } from '@/lib/mixShare';
 import {
   buildMetaPoolVotePlan,
   fetchMetaPoolVotingState,
@@ -61,6 +63,9 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
   const [error, setError] = useState('');
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [creatorSuggestionStatus, setCreatorSuggestionStatus] = useState<'idle' | 'checking' | 'error'>('idle');
+  const [shareState, setShareState] = useState<'idle' | 'sharing' | 'shared'>('idle');
+  const [shareUrl, setShareUrl] = useState('');
+  const [shareError, setShareError] = useState('');
   const weightAdjustmentRef = useRef<{ validatorId: string; baseline: Record<string, number> } | null>(null);
 
   // The deck prefetches fees lazily for the visible card, so a fast-swiped
@@ -374,6 +379,28 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
     setError('');
   };
 
+  const shareMix = async () => {
+    setShareError('');
+    setShareState('sharing');
+    try {
+      const activeWeights = Object.fromEntries(
+        Object.entries(weights).filter(([, weight]) => weight > 0),
+      );
+      const { url } = await createMix(activeWeights);
+      setShareUrl(url);
+      setShareState('shared');
+    } catch (shareFailure) {
+      setShareError(shareFailure instanceof Error ? shareFailure.message : 'The mix could not be shared.');
+      setShareState('idle');
+    }
+  };
+
+  const shareQuests = useMemo(() => computeMixQuests({
+    weights,
+    feeByPool: Object.fromEntries(validators.map((validator) => [validator.accountId, feeFor(validator)])),
+    bandByPool: Object.fromEntries(validators.map((validator) => [validator.accountId, validator.stakeBand])),
+  }), [feeFor, validators, weights]);
+
   if (receipts.length > 0) {
     const metaSuccess = mode === 'metapool';
     return (
@@ -601,6 +628,37 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
             <div><span>Effective spread</span><strong>{impact.effectiveValidatorCount.toFixed(1)}</strong><small>equal-sized validators</small></div>
             <div><span>Active matches</span><strong>{impact.validatorCount}</strong></div>
           </div>
+
+          {mode === 'direct' && (
+            <div className="mix-share">
+              <div className="mix-share-heading">
+                <div><p className="kicker">Show it off</p><h2>Share this mix</h2></div>
+                <div className="quest-pills">
+                  {shareQuests.map((quest) => (
+                    <span key={quest.id} className={`quest-pill${quest.earned ? ' earned' : ''}`} title={quest.earned ? 'Earned by this mix' : 'Not earned yet — adjust the mix'}>
+                      {quest.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <p>Get a short link with an OG card: your pools, weights, and est. net APY — ready to post.</p>
+              {shareState === 'shared' ? (
+                <div className="mix-share-result">
+                  <code>{shareUrl}</code>
+                  <button type="button" onClick={() => void navigator.clipboard.writeText(shareUrl).then(() => setShareState('shared')).catch(() => window.open(shareUrl, '_blank'))}>
+                    <Copy size={14} /> Copy
+                  </button>
+                  <a href={shareUrl} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Open</a>
+                </div>
+              ) : (
+                <button className="panel-action" type="button" onClick={() => void shareMix()} disabled={shareState === 'sharing' || !mixSharingConfigured() || directPlan.allocations.length === 0}>
+                  {shareState === 'sharing' ? <><LoaderCircle className="spin" size={14} /> Sharing…</> : <><Share2 size={15} /> Share my mix</>}
+                </button>
+              )}
+              {!mixSharingConfigured() && <p className="mix-share-note">Sharing needs the profile service, which is not configured for this deployment.</p>}
+              {shareError && <div className="plan-error" role="alert">{shareError}</div>}
+            </div>
+          )}
 
           {mode === 'direct' ? (
             <div className="lock-note"><CircleAlert size={18} /><p><strong>Direct staking locks funds.</strong> Unstaking normally requires a four-epoch waiting period before withdrawal. Rewards and validator performance are not guaranteed.</p></div>

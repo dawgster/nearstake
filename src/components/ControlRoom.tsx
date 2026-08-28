@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock3, E
 import { GAS_PER_META_VOTE, META_POOL_REFRESH_DEPOSIT, META_POOL_VOTE_CONTRACT } from '@/config';
 import { formatYoctoNear } from '@/lib/allocation';
 import { getBalanceHistory, recordBalanceSnapshot } from '@/lib/balanceHistory';
+import { usePoolsHistory } from '@/hooks/usePoolsHistory';
 import { fetchMetaPoolVotingState, formatVotingPower, voteExpiryStatus, type MetaPoolVotingState } from '@/lib/metapool';
 import { beginOperation, dismissOperation, expireStaleOperations, listOperations, markOperationUnknown, reconcileOperations, recordSubmittedOperation, subscribeOperations, type OperationRecord, type OperationStatus } from '@/lib/operations';
 import { actualPortfolioImpact, calculatePortfolioDrift, diversificationImpact, getPortfolioTarget, subscribePortfolioTargets, type PortfolioTarget } from '@/lib/portfolioTargets';
@@ -192,6 +193,30 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
     if (accruing.displayYocto === undefined || liquidYocto === undefined) return undefined;
     return liquidYocto + totals.unbonding + accruing.displayYocto;
   }, [accruing.displayYocto, liquidYocto, totals.unbonding]);
+
+  // Realized yield, approximated from the history index: each pool's actual
+  // paid rewards for the epochs it was indexed, scaled by your share of the
+  // pool and shrunk by its fee. An approximation of truth, not the streamer's
+  // forward-looking guess.
+  const historyByPoolId = usePoolsHistory(positions.map((position) => position.poolId));
+  const realizedYield = useMemo(() => {
+    let total = 0n;
+    let epochsConsidered = 0;
+    for (const position of positions) {
+      const myStaked = BigInt(position.stakedBalanceYocto);
+      const samples = historyByPoolId[position.poolId];
+      if (myStaked <= 0n || !samples?.length) continue;
+      epochsConsidered = Math.max(epochsConsidered, samples.length);
+      for (const sample of samples) {
+        if (!sample.rewardYocto || !sample.stakeYocto || BigInt(sample.stakeYocto) === 0n || sample.feePercent === undefined) continue;
+        const myShare = Number(myStaked) / Number(BigInt(sample.stakeYocto));
+        if (myShare > 1) continue; // share larger than the pool means stale samples, not wealth
+        const netNear = Number(BigInt(sample.rewardYocto)) * myShare * (1 - Math.min(100, sample.feePercent) / 100);
+        total += BigInt(Math.round(netNear * 1e24));
+      }
+    }
+    return { total, epochsConsidered };
+  }, [historyByPoolId, positions]);
   const readyPositions = positions.filter((position) => position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n);
   const coolingPositions = positions.filter((position) => !position.canWithdraw && BigInt(position.unstakedBalanceYocto) > 0n);
   const openOperations = operations.filter((operation) => operation.status !== 'finalized' && operation.status !== 'failed');
@@ -282,6 +307,11 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
                 </strong>
                 <span>{balanceSeries.length} daily snapshot{balanceSeries.length === 1 ? '' : 's'}</span>
               </div>
+              {realizedYield.total > 0n && (
+                <p className="realized-yield">
+                  <strong>≈ {formatYoctoNear(realizedYield.total, 4)} Ⓝ earned</strong> across your pools over the last {realizedYield.epochsConsidered} indexed epochs — your share of their actually paid rewards, after fees.
+                </p>
+              )}
             </div>
           ) : (
             <div className="control-empty"><p>NearStake takes one snapshot per day of your liquid + staked + unbonding total, taken when you open the control room. The chart appears on your next visit.</p></div>

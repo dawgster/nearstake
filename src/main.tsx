@@ -17,4 +17,12 @@ if (rootElement) {
       <App />
     </StrictMode>
   );
+
+  // Service worker enables install + push. Registration failures (file://,
+  // insecure contexts) are silently ignored — the app works without it.
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', () => {
+      void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    });
+  }
 }

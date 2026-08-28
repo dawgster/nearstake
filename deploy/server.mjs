@@ -11,6 +11,8 @@ import { renderValidatorCard } from './og-image.mjs';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const PORT = Number(process.env.PORT || 8080);
+// Used only to point mix-page OG tags at the profile API's generated card.
+const PROFILE_API_ORIGIN = process.env.PROFILE_API_ORIGIN;
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -34,6 +36,7 @@ const SECURITY_HEADERS = {
 // Account ids are lowercase hostnames; anything else is treated as no profile.
 const ACCOUNT_ID_PATTERN = /^[a-z\d_.-]{2,64}$/;
 const VALIDATOR_PATH = /^\/validator\/([^/]+)\/?$/;
+const MIX_PATH = /^\/mix\/([a-f\d]{4,32})\/?$/;
 const OG_IMAGE_PATH = /^\/og\/([a-z\d_.-]{2,64})\.png$/;
 
 // Generated cards are deterministic per account — render each once, then reuse.
@@ -77,6 +80,22 @@ function injectValidatorMeta(html, accountId, origin) {
   output = upsertMeta(output, 'name', 'twitter:title', `<meta name="twitter:title" content="${escaped} on NearStake" />`);
   output = upsertMeta(output, 'name', 'twitter:description', `<meta name="twitter:description" content="Live stats, est. net APY after fees, and instant staking for ${escaped}." />`);
   output = upsertMeta(output, 'name', 'twitter:image', `<meta name="twitter:image" content="${image}" />`);
+  output = upsertMeta(output, 'rel', 'canonical', `<link rel="canonical" href="${url}" />`);
+  return output;
+}
+
+/** Mix pages get their OG image from the profile API's generated card. */
+function injectMixMeta(html, mixId, origin) {
+  const url = `${origin}/mix/${mixId}`;
+  let output = html;
+  output = upsertMeta(output, 'property', 'og:url', `<meta property="og:url" content="${url}" />`);
+  output = upsertMeta(output, 'property', 'og:title', `<meta property="og:title" content="A NEAR mix worth copying" />`);
+  output = upsertMeta(output, 'property', 'og:description', `<meta property="og:description" content="A hand-picked, diversification-first NEAR staking mix — pools, weights and estimated net APY after fees. Make it yours in one tap." />`);
+  if (PROFILE_API_ORIGIN) {
+    const image = `${PROFILE_API_ORIGIN}/v1/mixes/${mixId}/og.png`;
+    output = upsertMeta(output, 'property', 'og:image', `<meta property="og:image" content="${image}" />`);
+    output = upsertMeta(output, 'name', 'twitter:image', `<meta name="twitter:image" content="${image}" />`);
+  }
   output = upsertMeta(output, 'rel', 'canonical', `<link rel="canonical" href="${url}" />`);
   return output;
 }
@@ -160,6 +179,21 @@ const server = createServer(async (request, response) => {
       return;
     } catch {
       // Shell missing means the build output is broken; fall through to a 500 below.
+      send(response, 500, 'Server error', { 'Content-Type': 'text/plain; charset=utf-8' });
+      return;
+    }
+  }
+
+  const sharedMix = MIX_PATH.exec(urlPath);
+  if (sharedMix) {
+    try {
+      const shell = await loadShell();
+      send(response, 200, injectMixMeta(shell, sharedMix[1], requestOrigin(request)), {
+        'Content-Type': CONTENT_TYPES['.html'],
+        'Cache-Control': 'public, max-age=300',
+      });
+      return;
+    } catch {
       send(response, 500, 'Server error', { 'Content-Type': 'text/plain; charset=utf-8' });
       return;
     }

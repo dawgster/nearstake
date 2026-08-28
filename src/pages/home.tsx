@@ -5,7 +5,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
 import { SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
-import { pathForView, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
+import { pathForView, mixIdFromPath, mixPath, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
 import { recordProfileEvent } from '@/lib/profileAnalytics';
 import { resolveProfileMedia } from '@/lib/profileRepository';
 import { formatEta, useEpochClock } from '@/hooks/useEpochClock';
@@ -29,6 +29,7 @@ const deckCardVariants: Variants = {
 const AllocationBuilder = lazy(() => import('@/components/AllocationBuilder').then((module) => ({ default: module.AllocationBuilder })));
 const ControlRoom = lazy(() => import('@/components/ControlRoom').then((module) => ({ default: module.ControlRoom })));
 const FullProfile = lazy(() => import('@/components/FullProfile').then((module) => ({ default: module.FullProfile })));
+const MixPage = lazy(() => import('@/components/MixPage').then((module) => ({ default: module.MixPage })));
 const OwnerStudio = lazy(() => import('@/components/OwnerStudio').then((module) => ({ default: module.OwnerStudio })));
 const StakePortfolio = lazy(() => import('@/components/StakePortfolio').then((module) => ({ default: module.StakePortfolio })));
 
@@ -47,6 +48,9 @@ const Home = () => {
   const [studioInitialized, setStudioInitialized] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<string | undefined>(() => (
     typeof window === 'undefined' ? undefined : validatorIdFromPath(window.location.pathname)
+  ));
+  const [mixId, setMixId] = useState<string | undefined>(() => (
+    typeof window === 'undefined' ? undefined : mixIdFromPath(window.location.pathname)
   ));
   const [profileInitialized, setProfileInitialized] = useState(() => Boolean(selectedProfile));
   // Profiles opened from a share link trade the swipe decisions for an
@@ -141,19 +145,22 @@ const Home = () => {
   // gets its own /validator/:id path so any profile is linkable and shareable.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const desiredPath = selectedProfile ? validatorPath(selectedProfile) : pathForView(view);
+    const desiredPath = mixId ? mixPath(mixId)
+      : selectedProfile ? validatorPath(selectedProfile)
+        : pathForView(view);
     if (window.location.pathname !== desiredPath) {
-      window.history.pushState({ view, validator: selectedProfile }, '', desiredPath);
+      window.history.pushState({ view, validator: selectedProfile, mix: mixId }, '', desiredPath);
     }
     const onPopState = () => {
       const sharedId = validatorIdFromPath(window.location.pathname);
       setView(viewFromPath(window.location.pathname));
       setSelectedProfile(sharedId);
       setSharedProfileOpen(Boolean(sharedId));
+      setMixId(mixIdFromPath(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [selectedProfile, view]);
+  }, [selectedProfile, mixId, view]);
 
   // A share link may name a validator the deck never deals — capture-coalition
   // pools are excluded from discovery, but their owners can still share. Fetch
@@ -290,6 +297,28 @@ const Home = () => {
   const topBar = (
     <TopBar onOpenStudio={openStudio} onOpenPortfolio={() => setView('portfolio')} onOpenControl={() => setView('control')} />
   );
+
+  if (mixId) {
+    return (
+      <div className="app-shell">
+        {topBar}
+        <Suspense fallback={<RouteLoading label="Opening the shared mix" />}>
+          <ErrorBoundary label="The shared mix" onReset={() => setMixId(undefined)}>
+            <MixPage
+              mixId={mixId}
+              onImport={(poolIds) => {
+                setLikedIds((ids) => poolIds.reduce((acc, poolId) => addToShortlist(acc, poolId), ids));
+                setMixId(undefined);
+                setView('plan');
+              }}
+              onBack={() => setMixId(undefined)}
+            />
+          </ErrorBoundary>
+        </Suspense>
+        {studio}
+      </div>
+    );
+  }
 
   if (view === 'plan' && matchedValidators.length > 0) {
     return (

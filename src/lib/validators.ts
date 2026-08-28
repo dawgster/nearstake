@@ -447,6 +447,53 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
   return feed;
 }
 
+/**
+ * Resolves several validators for shared links in one RPC read — the mix page
+ * needs band, stake and rank for every pool without paying per-pool reads.
+ * Pools that are not live compatible staking pools are simply absent.
+ */
+export async function fetchSharedValidators(accountIds: string[]): Promise<Record<string, ValidatorProfile>> {
+  let response: ValidatorsResponse;
+  try {
+    response = await readOnlyNear.rpc.call<ValidatorsResponse>('validators', [null]);
+  } catch {
+    return {};
+  }
+  const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response, true);
+  const epochsPerYear = rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
+  let savedProfiles: Record<string, SavedValidatorProfile> = {};
+  try {
+    savedProfiles = await loadPublishedProfiles();
+  } catch {
+    savedProfiles = {};
+  }
+
+  const result: Record<string, ValidatorProfile> = {};
+  for (const accountId of accountIds) {
+    const target = allRanked.find((validator) => validator.account_id === accountId);
+    if (!target || target.is_slashed || !isPool(accountId)) continue;
+    let metadata: { ownerId: string; feePercent: number } | undefined;
+    try {
+      metadata = await getPoolMetadata(accountId);
+    } catch {
+      metadata = undefined;
+    }
+    const stakeAbove = healthyPools
+      .filter((pool) => byStakeDescending(pool, target) < 0)
+      .reduce((sum, pool) => sum + BigInt(pool.stake), 0n);
+    result[accountId] = toProfile(
+      target,
+      rankByAccountId.get(accountId) ?? 0,
+      bandForStakeShare(stakeAbove, eligibleTotal),
+      networkTotal,
+      metadata,
+      savedProfiles[accountId],
+      annualizeRewardApy(rewardByAccountId?.get(accountId), target.stake, epochsPerYear),
+    );
+  }
+  return result;
+}
+
 export async function getPoolOwner(poolId: string) {
   const ownerId = await readOnlyNear.view<string>(poolId, 'get_owner_id', {});
   if (!ownerId) throw new Error('This account did not return a staking pool owner.');

@@ -10,6 +10,8 @@ import { measureCurrentEpochsPerYear } from '@/lib/validators';
 import { netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
 import { Sparkline } from '@/components/Sparkline';
 import { StreamingNear } from '@/components/StreamingNear';
+import { watchPools, pushConfigured } from '@/lib/push';
+import { Bell } from 'lucide-react';
 import {
   buildUnstakePlan,
   fetchStakingPortfolio,
@@ -217,6 +219,21 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
     setPendingKey('');
   };
 
+  const [watchState, setWatchState] = useState<'idle' | 'watching' | 'watched'>('idle');
+  const [watchError, setWatchError] = useState('');
+
+  const watch = async () => {
+    setWatchError('');
+    setWatchState('watching');
+    try {
+      await watchPools(portfolio?.positions.map((position) => position.poolId) ?? []);
+      setWatchState('watched');
+    } catch (watchFailure) {
+      setWatchError(watchFailure instanceof Error ? watchFailure.message : 'Watching could not be set up.');
+      setWatchState('idle');
+    }
+  };
+
   return (
     <main className="portfolio-page">
       <section className="portfolio-hero">
@@ -307,6 +324,21 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
             <div className="rail-shortlist"><span>Saved shortlist</span><strong>{shortlist.length.toString().padStart(2, '0')}</strong></div>
             {shortlist.length ? <div className="rail-matches">{shortlist.slice(0, 4).map((validator, index) => <span className={`accent-${validator.accent}`} key={validator.accountId}>{index + 1}</span>)}<p>{shortlist.length} validator match{shortlist.length === 1 ? '' : 'es'} waiting.</p></div> : <p className="rail-empty">Swipe right on a few validators to create the destination mix.</p>}
             <button className="primary-action" type="button" onClick={mixReady ? onBuildMix : onBack}>{mixReady ? <>Open {shortlist.length}-validator mix <ArrowRight size={16} /></> : <>Start swiping · {shortlist.length}/{shortlistTarget} <ArrowRight size={16} /></>}</button>
+            {pushConfigured() && (portfolio?.positions.length ?? 0) > 0 && (
+              <div className="watch-block">
+                {watchState === 'watched' ? (
+                  <p className="watch-done"><Bell size={14} /> Watching {portfolio?.positions.length} pools — you’ll hear about fee changes.</p>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => void watch()} disabled={watchState === 'watching'}>
+                      <Bell size={14} /> {watchState === 'watching' ? 'Setting up…' : 'Watch these pools'}
+                    </button>
+                    <p className="watch-note">Get notified when one of your pools changes its fee.</p>
+                    {watchError && <p className="watch-error" role="alert">{watchError}</p>}
+                  </>
+                )}
+              </div>
+            )}
             <p className="rail-fine-print">Rebalancing is deliberately staged. NearStake never assumes an unstake or withdrawal succeeded; it refreshes the pool before the next action.</p>
           </aside>
         </div>

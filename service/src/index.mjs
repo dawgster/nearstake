@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { JsonStore } from './store.mjs';
 import { verifyNep413Signature } from './nep413.mjs';
 import { HistoryIndex } from './history.mjs';
+import { renderMixCard } from './og.mjs';
+import { configurePush, notifyFeeChanges, pushConfigured, pushPublicKey } from './push.mjs';
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -23,8 +25,23 @@ const FIELD_LIMITS = { title: 54, tagline: 96, bio: 280, funFact: 120 };
 const MAX_MEDIA_ITEMS = 6;
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
-const state = new JsonStore(path.join(DATA_DIR, 'state.json'), { nonces: {}, profiles: {}, events: {} });
+const state = new JsonStore(path.join(DATA_DIR, 'state.json'), { nonces: {}, profiles: {}, events: {}, mixes: {}, pushSubscriptions: {} });
 const history = new HistoryIndex(DATA_DIR, RPC_URL);
+configurePush({
+  publicKey: process.env.VAPID_PUBLIC_KEY,
+  privateKey: process.env.VAPID_PRIVATE_KEY,
+  subject: process.env.VAPID_SUBJECT,
+});
+history.onFeeChanges = (changes) => {
+  // Radar → push: watchers of any changed pool hear about it.
+  const subscriptions = state.get('pushSubscriptions') || {};
+  void notifyFeeChanges(subscriptions, changes).then(({ prunedEndpoints }) => {
+    if (prunedEndpoints.length) {
+      for (const endpoint of prunedEndpoints) delete subscriptions[endpoint];
+      state.set('pushSubscriptions', subscriptions);
+    }
+  });
+};
 history.start();
 
 const app = express();
@@ -438,6 +455,121 @@ app.get('/v1/fee-changes', rateLimit('fee-changes', 240, 60 * 1000), (request, r
   const limitParam = Number.parseInt(request.query.limit, 10);
   const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 200) : 50;
   response.json({ changes: history.recentFeeChanges(limit) });
+});
+
+// ---------------------------------------------------------------------------
+// 8. Shareable mixes: a delegator's weighted shortlist behind a short link,
+// with a generated OG card. Mixes are content, not accounts — no auth, but
+// rate-limited and size-capped.
+function validateMixWeights(weights) {
+  if (!weights || typeof weights !== 'object' || Array.isArray(weights)) return 'weights must be an object of poolId → percent.';
+  const entries = Object.entries(weights);
+  if (entries.length < 1 || entries.length > 100) return 'a mix holds 1 to 100 pools.';
+  let total = 0;
+  for (const [poolId, percent] of entries) {
+    if (!isAccountId(poolId)) return `invalid pool id: ${String(poolId).slice(0, 32)}`;
+    if (!Number.isInteger(percent) || percent < 1 || percent > 100) return 'weights must be whole percentages between 1 and 100.';
+    total += percent;
+  }
+  if (total < 95 || total > 100) return 'weights must total 95-100%.';
+  return undefined;
+}
+
+/** Weighted est. net APY from each pool's latest indexed sample, rewards-based. */
+function mixStats(weights) {
+  const epochsPerYear = history.epochsPerYear();
+  let sum = 0;
+  let totalWeight = 0;
+  const priced = [];
+  for (const [poolId, percent] of Object.entries(weights)) {
+    const latest = history.latestSample(poolId);
+    if (!latest?.rewardYocto || !latest.stakeYocto || BigInt(latest.stakeYocto) === 0n || latest.feePercent === undefined || epochsPerYear === undefined) continue;
+    const gross = Number(BigInt(latest.rewardYocto) * 10n ** 12n / BigInt(latest.stakeYocto)) / 1e12 * epochsPerYear * 100;
+    const net = gross * (1 - Math.min(100, Math.max(0, latest.feePercent)) / 100);
+    sum += net * percent;
+    totalWeight += percent;
+    priced.push({ poolId, percent, net });
+  }
+  const apy = totalWeight > 0 ? sum / totalWeight : undefined;
+  return { apy, priced };
+}
+
+app.post('/v1/mixes', rateLimit('mix-create', 20, 60 * 60 * 1000), (request, response) => {
+  const { weights } = request.body ?? {};
+  const error = validateMixWeights(weights);
+  if (error) {
+    response.status(400).json({ error });
+    return;
+  }
+  const mixId = randomBytes(4).toString('hex');
+  state.set(`mixes.${mixId}`, { weights, createdAt: new Date().toISOString(), views: 0 });
+  response.status(201).json({ mixId, url: `${publicBaseUrl(request)}/mix/${mixId}` });
+});
+
+app.get('/v1/mixes/:mixId', rateLimit('mix-read', 240, 60 * 1000), (request, response) => {
+  const mix = state.get(`mixes.${request.params.mixId}`);
+  if (!mix) {
+    response.status(404).json({ error: 'No such mix.' });
+    return;
+  }
+  mix.views += 1;
+  state.set(`mixes.${request.params.mixId}`, mix);
+  response.json({ mixId: request.params.mixId, weights: mix.weights, createdAt: mix.createdAt, views: mix.views });
+});
+
+app.get('/v1/mixes/:mixId/og.png', rateLimit('mix-og', 240, 60 * 1000), (request, response) => {
+  const mix = state.get(`mixes.${request.params.mixId}`);
+  if (!mix) {
+    response.status(404).json({ error: 'No such mix.' });
+    return;
+  }
+  const { apy, priced } = mixStats(mix.weights);
+  const topPools = [...priced].sort((a, b) => b.percent - a.percent)
+    .map((entry) => `${entry.poolId} · ${entry.percent}%`);
+  const card = renderMixCard({
+    apyLabel: apy !== undefined ? `${apy.toFixed(2)}% est. net apy` : 'est. net apy: n/a',
+    poolLabel: `${Object.keys(mix.weights).length} pools · nearstake.date/mix/${request.params.mixId}`,
+    topPools,
+  });
+  response.setHeader('Content-Type', 'image/png');
+  response.setHeader('Cache-Control', 'public, max-age=3600');
+  response.send(card);
+});
+
+// ---------------------------------------------------------------------------
+// 9. Web push: watch pools, hear about fee changes.
+app.get('/v1/push/public-key', (request, response) => {
+  const publicKey = pushPublicKey();
+  if (!publicKey) {
+    response.status(501).json({ error: 'Push is not configured for this deployment.' });
+    return;
+  }
+  response.json({ publicKey });
+});
+
+app.post('/v1/push/subscribe', rateLimit('push-sub', 20, 60 * 60 * 1000), (request, response) => {
+  if (!pushConfigured()) {
+    response.status(501).json({ error: 'Push is not configured for this deployment.' });
+    return;
+  }
+  const { subscription, poolIds } = request.body ?? {};
+  const endpoint = subscription?.endpoint;
+  if (typeof endpoint !== 'string' || !endpoint.startsWith('https://')) {
+    response.status(400).json({ error: 'A valid push subscription is required.' });
+    return;
+  }
+  if (!Array.isArray(poolIds) || poolIds.length === 0 || !poolIds.every(isAccountId) || poolIds.length > 100) {
+    response.status(400).json({ error: 'poolIds must be 1-100 valid account ids.' });
+    return;
+  }
+  state.set(`pushSubscriptions.${endpoint}`, { subscription, poolIds: [...new Set(poolIds)].slice(0, 100), subscribedAt: new Date().toISOString() });
+  response.status(201).json({ ok: true, poolIds: poolIds.length });
+});
+
+app.post('/v1/push/unsubscribe', (request, response) => {
+  const endpoint = request.body?.subscription?.endpoint;
+  if (typeof endpoint === 'string') state.delete(`pushSubscriptions.${endpoint}`);
+  response.status(204).end();
 });
 
 app.get('/healthz', (request, response) => {
