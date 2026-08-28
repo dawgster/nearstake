@@ -15,6 +15,13 @@ contract in `../docs/profile-api.md`:
   scorecard. A poller snapshots the validators RPC once per epoch (fees are
   fetched once per pool and cached forever), storing up to 120 samples per
   validator in `history.json`.
+- `GET /v1/pool-alerts` — per-epoch events detected from those same snapshots:
+  a pool changed its fee, left the active validator set, was slashed, dropped
+  below the 98% performance floor, or entered the coalition holding one third
+  of active stake. Every event is a *transition*, so a pool that stays below
+  the floor is reported once, not every epoch. Watchers of an alerting pool are
+  pushed the same events. `GET /v1/fee-changes` still serves the fee-only view
+  for browsers running an older build of the app.
 
 State is a single JSON file (`$DATA_DIR/state.json`) written atomically; media
 sits beside it. Attach a volume at `/data` or everything resets on redeploy.

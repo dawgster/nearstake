@@ -10,7 +10,7 @@ import { Sparkline } from '@/components/Sparkline';
 import { fetchValidatorTrend, validatorHistoryConfigured, type ValidatorTrend } from '@/lib/validatorHistory';
 import { measureCurrentEpochsPerYear } from '@/lib/validators';
 import { InstantStake } from '@/components/InstantStake';
-import { useFeeChanges, isFeeChangeRecent } from '@/hooks/useFeeChanges';
+import { alertDetail, alertSeverityClass, usePoolAlerts } from '@/hooks/usePoolAlerts';
 import type { ProfileMedia, ValidatorProfile } from '@/types';
 
 interface FullProfileProps {
@@ -27,8 +27,8 @@ interface DisplayMedia extends ProfileMedia {
 
 export function FullProfile({ validator, shared, onClose, onDecision }: FullProfileProps) {
   const [mediaIndex, setMediaIndex] = useState(0);
-  const { byPoolId: feeChangeMap } = useFeeChanges();
-  const feeChange = validator && isFeeChangeRecent(feeChangeMap[validator.accountId]) ? feeChangeMap[validator.accountId] : undefined;
+  const { byPoolId: alertsByPool } = usePoolAlerts();
+  const alert = validator ? alertsByPool[validator.accountId] : undefined;
   const media = useMemo<DisplayMedia[]>(() => {
     if (!validator) return [];
     if (validator.media?.length) return validator.media;
@@ -187,14 +187,18 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
                   <span>Est. net APY</span>
                   <strong>{formatNetApy(netApy)}</strong>
                   <small className="fee-note">{formatFeeNote(validator.feePercent)} · after fees</small>
-                  {feeChange && (
-                    <small className="fee-change-note" title={`Detected at epoch ${feeChange.epochStartHeight}.`}>
-                      <TriangleAlert size={11} /> fee was {feeChange.from}% until epoch {feeChange.epochStartHeight}
-                    </small>
-                  )}
                 </div>
                 <div><span>Epoch performance</span><strong>{validator.uptime.toFixed(2)}%</strong><small>Blocks + chunks produced</small></div>
               </div>
+
+              {alert && (
+                /* Visible sentence rather than a hover title: the whole point
+                   of the radar is that the warning is read. Full width — it is
+                   about the pool, not about the stat it used to sit under. */
+                <p className={`pool-alert-note severity-${alertSeverityClass(alert)}`}>
+                  <TriangleAlert size={14} aria-hidden="true" /> {alertDetail(alert)}
+                </p>
+              )}
 
               {/* On a shared visit the stake panel is the point of the page —
               it leads, ahead of the story sections. */}

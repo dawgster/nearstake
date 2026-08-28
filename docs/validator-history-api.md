@@ -53,3 +53,33 @@ A service that reads the `validators` RPC once per epoch has the whole set, for 
 - Degrade visibly: the client shows an explicit "unavailable" state on error and never presents a gap in the index as a flat trend.
 
 An outage here affects only the scorecard. Discovery, allocation, staking and the control room all read from NEAR directly and are unaffected.
+
+## Pool alerts
+
+`GET /v1/pool-alerts?limit={n}`
+
+```json
+{
+  "alerts": [
+    { "kind": "fee", "poolId": "aurora.poolv1.near", "epochStartHeight": 207805934, "at": "2026-08-08T09:14:02.000Z", "from": 5, "to": 10 },
+    { "kind": "left-set", "poolId": "quiet.pool.near", "epochStartHeight": 207805934, "at": "2026-08-08T09:14:02.000Z" }
+  ]
+}
+```
+
+Derived from the same per-epoch snapshots as the history above, so the feed costs no extra RPC reads. `kind` is one of:
+
+| kind | detected when |
+| --- | --- |
+| `fee` | the pool's `get_reward_fee_fraction` differs from the previous read (`from`/`to` are percentages) |
+| `left-set` | the pool was in the validator set at the last recorded epoch and is not in the current one |
+| `slashed` | the set reports `is_slashed` for a pool that was not slashed last epoch |
+| `performance` | performance crossed from at-or-above 98% to below it (`from`/`to` are percentages) |
+| `capture` | the pool entered the smallest top group reaching one third of active stake — the coalition discovery excludes |
+
+Every alert is a **transition**, never a running condition: a pool that stays below the performance floor for nine epochs produces one alert, not nine. A pool the index has never sampled produces none at all, so a fresh deploy does not notify every watcher about the whole network.
+
+- `alerts` are newest first and capped at 200 stored events.
+- Alerts older than fourteen days are ignored by the client, which shows at most one badge per pool: the most severe, and among equals the most recent (`slashed` > `left-set` > `capture` > `performance` > `fee`).
+- The same events are delivered as web push to browsers watching those pools, ordered worst-first so the one line a lock screen shows is the one that matters.
+- `GET /v1/fee-changes` remains, serving only `kind: "fee"` in its original shape, because a browser holding an older build of the app still asks for it.

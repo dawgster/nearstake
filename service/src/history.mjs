@@ -7,9 +7,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { JsonStore } from './store.mjs';
+import { captureCoalitionSize, detectAlerts } from './alerts.mjs';
 
 const POLL_INTERVAL_MS = Number(process.env.HISTORY_POLL_MS || 5 * 60 * 1000);
 const MAX_SAMPLES_PER_VALIDATOR = 120;
+const MAX_STORED_ALERTS = 200;
 const FEE_CONCURRENCY = 8;
 
 // Same scoring the client uses, so indexed performance matches live cards.
@@ -22,9 +24,22 @@ function performancePercent(validator) {
 export class HistoryIndex {
   constructor(dataDir, rpcUrl) {
     this.rpcUrl = rpcUrl;
-    this.store = new JsonStore(path.join(dataDir, 'history.json'), { lastEpochHeight: 0, fees: {}, samples: {}, feeChanges: [] });
+    this.store = new JsonStore(path.join(dataDir, 'history.json'), { lastEpochHeight: 0, fees: {}, samples: {}, alerts: [] });
+    this.migrateFeeChanges();
     this.polling = false;
     this.measuredEpochsPerYear = undefined;
+  }
+
+  /**
+   * Pre-alerts deployments stored a `feeChanges` list. Carry it into `alerts`
+   * so the radar does not go blank for two weeks after this ships.
+   */
+  migrateFeeChanges() {
+    const legacy = this.store.get('feeChanges');
+    if (!Array.isArray(legacy) || !legacy.length) return;
+    const existing = this.store.get('alerts') ?? [];
+    if (existing.length) return;
+    this.store.set('alerts', legacy.map((change) => ({ ...change, kind: 'fee' })).slice(0, MAX_STORED_ALERTS));
   }
 
   /** Measured once per snapshot; undefined until the first one succeeds. */
@@ -103,8 +118,8 @@ export class HistoryIndex {
 
   /**
    * Re-reads every pool's fee fresh (they can and do change between epochs),
-   * falling back to the cache on failures, and records any change as a
-   * fee-change event — the raw material for the app's fee-change radar.
+   * falling back to the cache on failures, and returning any change for the
+   * snapshot to record as a `fee` alert.
    */
   async refreshFees(poolIds, epochStartHeight, capturedAt) {
     const changes = [];
@@ -128,11 +143,6 @@ export class HistoryIndex {
       }
     });
     await Promise.all(workers);
-    if (changes.length) {
-      this.store.update((data) => {
-        data.feeChanges = [...changes, ...(data.feeChanges ?? [])].slice(0, 200);
-      });
-    }
     return changes;
   }
 
@@ -155,6 +165,29 @@ export class HistoryIndex {
     await this.measureEpochsPerYear(epochStartHeight);
     const feeChanges = await this.refreshFees(poolIds, epochStartHeight, capturedAt);
 
+    // The coalition is computed over the whole ranked set, non-pools included,
+    // exactly as discovery computes the set it excludes.
+    const coalitionSize = captureCoalitionSize(ranked.map((validator) => validator.stake));
+    const inCaptureIds = new Set(ranked.slice(0, coalitionSize).map((validator) => validator.account_id));
+
+    // Read before any sample is written, so "previous" means the epoch before.
+    const previousEpochHeight = this.store.get('lastEpochHeight') || undefined;
+    const previousByPoolId = {};
+    const currentPools = [];
+    for (const accountId of poolIds) {
+      const previous = this.latestSample(accountId);
+      if (previous) previousByPoolId[accountId] = previous;
+    }
+    // A pool that left the set has no entry in `ranked`, so its previous sample
+    // has to come from the stored series rather than from this epoch's ids.
+    for (const [key, series] of this.store.entries()) {
+      if (!key.startsWith('samples.')) continue;
+      const accountId = key.slice('samples.'.length);
+      if (previousByPoolId[accountId] || !accountId.includes('.pool')) continue;
+      const previous = Array.isArray(series) ? series.at(-1) : undefined;
+      if (previous) previousByPoolId[accountId] = previous;
+    }
+
     let recorded = 0;
     for (const validator of ranked) {
       const accountId = validator.account_id;
@@ -170,6 +203,16 @@ export class HistoryIndex {
       };
       if (Number.isFinite(feePercent)) sample.feePercent = Math.round(feePercent * 100) / 100;
       if (rewards[accountId] && /^\d+$/.test(rewards[accountId])) sample.rewardYocto = rewards[accountId];
+      // Recorded rather than derived at read time: an alert is a comparison
+      // against what was true last epoch, which only the sample remembers.
+      if (validator.is_slashed) sample.slashed = true;
+      if (inCaptureIds.has(accountId)) sample.inCapture = true;
+      if (isPool) currentPools.push({
+        poolId: accountId,
+        performancePercent: sample.performancePercent,
+        slashed: Boolean(validator.is_slashed),
+        inCapture: inCaptureIds.has(accountId),
+      });
 
       const key = `samples.${accountId}`;
       const series = this.store.get(key) || [];
@@ -178,12 +221,30 @@ export class HistoryIndex {
       this.store.set(key, series.slice(-MAX_SAMPLES_PER_VALIDATOR));
       recorded += 1;
     }
+    const alerts = detectAlerts({
+      epochStartHeight,
+      previousEpochHeight,
+      capturedAt,
+      current: currentPools,
+      previousByPoolId,
+      feeChanges,
+    });
+    if (alerts.length) {
+      this.store.update((data) => {
+        data.alerts = [...alerts, ...(data.alerts ?? [])].slice(0, MAX_STORED_ALERTS);
+      });
+    }
+
     this.store.set('lastEpochHeight', epochStartHeight);
-    return { recorded: recorded > 0, recordedCount: recorded, epochStartHeight, feeChanges };
+    return { recorded: recorded > 0, recordedCount: recorded, epochStartHeight, alerts };
+  }
+
+  recentAlerts(limit) {
+    return (this.store.get('alerts') ?? []).slice(0, limit);
   }
 
   recentFeeChanges(limit) {
-    return (this.store.get('feeChanges') ?? []).slice(0, limit);
+    return this.recentAlerts(MAX_STORED_ALERTS).filter((alert) => alert.kind === 'fee').slice(0, limit);
   }
 
   latestSample(accountId) {
@@ -239,15 +300,15 @@ export class HistoryIndex {
     timer.unref?.();
   }
 
-  /** Called with detected fee changes after each snapshot; set by the server for push. */
-  onFeeChanges = undefined;
+  /** Called with the epoch's alerts after each snapshot; set by the server for push. */
+  onAlerts = undefined;
 
   /** Overridden snapshot hook point so detected changes can be published. */
   async snapshotWithHooks() {
     const result = await this.snapshotIfNewEpoch();
-    if (result.recorded && result.feeChanges?.length && typeof this.onFeeChanges === 'function') {
+    if (result.recorded && result.alerts?.length && typeof this.onAlerts === 'function') {
       try {
-        this.onFeeChanges(result.feeChanges);
+        this.onAlerts(result.alerts);
       } catch {
         // A broken subscriber must not break the poller.
       }

@@ -14,8 +14,9 @@ function urlBase64ToUint8Array(base64String: string) {
 /**
  * Watches the given pools: browser notification permission, a push
  * subscription against the profile API's VAPID key, and the subscription
- * uploaded with the watched pool ids. Fee changes on those pools arrive as
- * notifications from the history poller.
+ * uploaded with the watched pool ids. Per-epoch alerts on those pools — fee
+ * changes, set exits, slashings, performance drops and capture-coalition
+ * entries — arrive as notifications from the history poller.
  */
 export async function watchPools(poolIds: string[]): Promise<void> {
   if (!PROFILE_API_BASE_URL) throw new Error('No profile service is configured, so watching is unavailable.');

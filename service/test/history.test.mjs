@@ -31,9 +31,13 @@ function stubFetch(feeNumerator) {
 
 describe('HistoryIndex', () => {
   let dataDir;
+  const pristine = JSON.parse(JSON.stringify(validatorSet));
   beforeEach(() => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'history-'));
     globalThis.fetch = stubFetch(10);
+    // Tests below advance the epoch and drop validators on the shared fixture.
+    Object.assign(validatorSet, JSON.parse(JSON.stringify(pristine)));
+    validatorSet.current_validators = pristine.current_validators.map((validator) => ({ ...validator }));
   });
 
   it('records one sample per validator with rank, fee and reward', async () => {
@@ -105,6 +109,66 @@ describe('HistoryIndex', () => {
     assert.equal(changes[0].epochStartHeight, 1001);
     // The new sample carries the new fee.
     assert.equal(index.historyFor('big.pool.near', 30).at(-1).feePercent, 20);
+  });
+
+  it('alerts once when a watched pool drops out of the validator set', async () => {
+    const index = new HistoryIndex(dataDir, 'http://rpc.test');
+    await index.snapshotIfNewEpoch();
+    assert.equal(index.recentAlerts(10).length, 0);
+
+    // Next epoch: small.pool.near is no longer in the set.
+    validatorSet.epoch_start_height = 1001;
+    validatorSet.current_validators = validatorSet.current_validators.filter(
+      (validator) => validator.account_id !== 'small.pool.near',
+    );
+    await index.snapshotIfNewEpoch();
+
+    const alerts = index.recentAlerts(10);
+    assert.deepEqual(alerts.map((alert) => [alert.kind, alert.poolId]), [['left-set', 'small.pool.near']]);
+    assert.equal(alerts[0].epochStartHeight, 1001);
+
+    // A third epoch with it still absent says nothing further.
+    validatorSet.epoch_start_height = 1002;
+    await index.snapshotIfNewEpoch();
+    assert.equal(index.recentAlerts(10).length, 1);
+  });
+
+  it('alerts when a pool grows into the capture coalition', async () => {
+    const index = new HistoryIndex(dataDir, 'http://rpc.test');
+    await index.snapshotIfNewEpoch();
+    // big.pool.near holds 2000 of 3400 and is already the coalition; the first
+    // snapshot has no previous sample to compare against, so it says nothing.
+    assert.equal(index.recentAlerts(10).length, 0);
+
+    // small.pool.near overtakes everything and joins the top third.
+    validatorSet.epoch_start_height = 1001;
+    validatorSet.current_validators = validatorSet.current_validators.map((validator) => (
+      validator.account_id === 'small.pool.near' ? { ...validator, stake: '5000' } : validator
+    ));
+    await index.snapshotIfNewEpoch();
+
+    assert.deepEqual(
+      index.recentAlerts(10).map((alert) => [alert.kind, alert.poolId]),
+      [['capture', 'small.pool.near']],
+    );
+  });
+
+  it('keeps the fee-only view working for older clients', async () => {
+    const index = new HistoryIndex(dataDir, 'http://rpc.test');
+    await index.snapshotIfNewEpoch();
+    validatorSet.epoch_start_height = 1001;
+    validatorSet.current_validators = validatorSet.current_validators.filter(
+      (validator) => validator.account_id !== 'small.pool.near',
+    );
+    globalThis.fetch = stubFetch(20);
+    await index.snapshotIfNewEpoch();
+
+    // One exit and one fee change recorded; the legacy view shows only the fee.
+    assert.equal(index.recentAlerts(10).length, 2);
+    const fees = index.recentFeeChanges(10);
+    assert.equal(fees.length, 1);
+    assert.equal(fees[0].kind, 'fee');
+    assert.equal(fees[0].to, 20);
   });
 
   it('serves the newest samples up to the requested limit', async () => {

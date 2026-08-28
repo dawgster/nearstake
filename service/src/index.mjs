@@ -8,7 +8,7 @@ import { JsonStore } from './store.mjs';
 import { verifyNep413Signature } from './nep413.mjs';
 import { HistoryIndex } from './history.mjs';
 import { renderMixCard } from './og.mjs';
-import { configurePush, notifyFeeChanges, pushConfigured, pushPublicKey } from './push.mjs';
+import { configurePush, notifyPoolAlerts, pushConfigured, pushPublicKey } from './push.mjs';
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -32,10 +32,10 @@ configurePush({
   privateKey: process.env.VAPID_PRIVATE_KEY,
   subject: process.env.VAPID_SUBJECT,
 });
-history.onFeeChanges = (changes) => {
-  // Radar → push: watchers of any changed pool hear about it.
+history.onAlerts = (alerts) => {
+  // Radar → push: watchers of any alerting pool hear about it.
   const subscriptions = state.get('pushSubscriptions') || {};
-  void notifyFeeChanges(subscriptions, changes).then(({ prunedEndpoints }) => {
+  void notifyPoolAlerts(subscriptions, alerts).then(({ prunedEndpoints }) => {
     if (prunedEndpoints.length) {
       for (const endpoint of prunedEndpoints) delete subscriptions[endpoint];
       state.set('pushSubscriptions', subscriptions);
@@ -450,7 +450,18 @@ app.get('/v1/validators/:accountId/history', rateLimit('history', 240, 60 * 1000
   response.json({ accountId, samples: history.historyFor(accountId, limit) });
 });
 
-// Fee-change radar: the most recent detected pool fee changes, newest first.
+// Pool alerts: the most recent detected per-epoch events, newest first. Every
+// kind a watcher can be notified about is readable here too, so the app can
+// show on a card what it would otherwise only have pushed.
+app.get('/v1/pool-alerts', rateLimit('pool-alerts', 240, 60 * 1000), (request, response) => {
+  const limitParam = Number.parseInt(request.query.limit, 10);
+  const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 200) : 50;
+  response.json({ alerts: history.recentAlerts(limit) });
+});
+
+// The fee-only view this replaced. Kept because a browser holding an older
+// build of the app still asks for it, and a silent radar is worse than a
+// narrow one.
 app.get('/v1/fee-changes', rateLimit('fee-changes', 240, 60 * 1000), (request, response) => {
   const limitParam = Number.parseInt(request.query.limit, 10);
   const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 200) : 50;
@@ -537,7 +548,8 @@ app.get('/v1/mixes/:mixId/og.png', rateLimit('mix-og', 240, 60 * 1000), (request
 });
 
 // ---------------------------------------------------------------------------
-// 9. Web push: watch pools, hear about fee changes.
+// 9. Web push: watch pools, hear about fee changes, exits, slashings, capture-
+// coalition entries and performance drops.
 app.get('/v1/push/public-key', (request, response) => {
   const publicKey = pushPublicKey();
   if (!publicKey) {

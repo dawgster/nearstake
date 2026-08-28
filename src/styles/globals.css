@@ -731,8 +731,17 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .scorecard-sparkline svg { display: block; width: 100%; height: 40px; }
 .spark-up { color: var(--moss); }
 .spark-down { color: var(--tomato); }
-.fee-change-pill { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: var(--tomato); color: #fff; font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
-.fee-change-note { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-family: var(--mono); font-size: 10px; text-transform: uppercase; color: var(--tomato-ink); letter-spacing: .02em; }
+/* Pool-alert radar. Severity is carried by fill, but the pill always spells
+   out what happened, so colour is never the only signal. Each fill is checked
+   against its own text: white on error ink is 8.9:1, ink on saffron 10.6:1,
+   ink on tomato 5.1:1. */
+.pool-alert-pill { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid rgba(20,20,17,.55); border-radius: 999px; font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+.pool-alert-pill.severity-high { background: var(--error-ink); color: #fff; border-color: rgba(255,255,255,.5); }
+.pool-alert-pill.severity-medium { background: var(--saffron); color: var(--ink); }
+.pool-alert-pill.severity-low { background: var(--tomato); color: var(--ink); }
+.pool-alert-note { display: flex; align-items: flex-start; gap: 7px; margin: -12px 0 22px; padding: 10px 12px; border: 1px solid var(--line); background: rgba(246,212,207,.34); font-size: 11px; line-height: 1.5; letter-spacing: 0; color: var(--tomato-ink); }
+.pool-alert-note svg { flex: none; margin-top: 2px; }
+.pool-alert-note.severity-high { color: var(--error-ink); }
 .decentralization-badge { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--ink); background: var(--saffron); box-shadow: 3px 3px 0 var(--ink); }
 .decentralization-badge .badge-multiple { font-family: var(--serif); font-size: 34px; letter-spacing: -.04em; line-height: 1; white-space: nowrap; }
 .decentralization-badge p { margin: 0; font-size: 11px; line-height: 1.5; color: var(--ink); }

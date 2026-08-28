@@ -396,11 +396,11 @@ const Home = () => {
                 slot holds its shape rather than printing an ellipsis as if it
                 were the figure. */}
             <div><p className="kicker">Excluded capture line · 33%</p>{feed?.capture33Count
-              ? <strong>{feed.capture33Count} validators</strong>
+              ? <strong>{feed.capture33Count} validator{feed.capture33Count === 1 ? '' : 's'}</strong>
               : loadingError
                 ? <strong className="value-unavailable">Unavailable</strong>
                 : <strong className="value-pending"><span className="value-skeleton" /></strong>}<small>{feed?.capture33Count
-              ? `The top ${feed.capture33Count} currently reach one-third of active stake, so NearStake removes them from discovery.`
+              ? `The top ${feed.capture33Count} currently reach${feed.capture33Count === 1 ? 'es' : ''} one-third of active stake, so NearStake removes ${feed.capture33Count === 1 ? 'it' : 'them'} from discovery.`
               : loadingError
                 ? 'The coalition is measured from the live validator set, which could not be read.'
                 : 'Calculating and excluding the smallest top-validator coalition that reaches one-third of active stake.'}</small></div>

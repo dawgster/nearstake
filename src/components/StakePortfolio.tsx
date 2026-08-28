@@ -6,7 +6,7 @@ import { formatYoctoNear } from '@/lib/allocation';
 import { beginOperation, markOperationUnknown, recordSubmittedOperation } from '@/lib/operations';
 import { usePoolsNetApy } from '@/hooks/usePoolsNetApy';
 import { usePoolsHistory } from '@/hooks/usePoolsHistory';
-import { measureCurrentEpochsPerYear } from '@/lib/validators';
+import { measureCurrentEpochsPerYear, MIN_PERFORMANCE_PERCENT } from '@/lib/validators';
 import { netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
 import { Sparkline } from '@/components/Sparkline';
 import { StreamingNear } from '@/components/StreamingNear';
@@ -341,13 +341,13 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
             {pushConfigured() && (portfolio?.positions.length ?? 0) > 0 && (
               <div className="watch-block">
                 {watchState === 'watched' ? (
-                  <p className="watch-done"><Bell size={14} /> Watching {portfolio?.positions.length} pools — you’ll hear about fee changes.</p>
+                  <p className="watch-done"><Bell size={14} /> Watching {portfolio?.positions.length} pools — you’ll hear when one of them changes.</p>
                 ) : (
                   <>
                     <button type="button" onClick={() => void watch()} disabled={watchState === 'watching'}>
                       <Bell size={14} /> {watchState === 'watching' ? 'Setting up…' : 'Watch these pools'}
                     </button>
-                    <p className="watch-note">Get notified when one of your pools changes its fee.</p>
+                    <p className="watch-note">Get notified once per epoch if one of your pools changes its fee, leaves the active validator set, is slashed, drops below {MIN_PERFORMANCE_PERCENT}% performance, or grows into the coalition holding a third of all stake.</p>
                     {watchError && <p className="watch-error" role="alert">{watchError}</p>}
                   </>
                 )}
