@@ -200,7 +200,7 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .accent-cobalt { --accent: var(--cobalt); --accent-ink: #fff; }
 .accent-moss { --accent: var(--moss); --accent-ink: #fff; }
 .accent-saffron { --accent: var(--saffron); --accent-ink: var(--ink); }
-.mini-avatar, .match-number { background: var(--accent); color: var(--accent-ink); }
+.mini-avatar, .match-number, .mix-pool-number { background: var(--accent); color: var(--accent-ink); }
 
 .shortlist-column { align-self: center; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 17px 0; max-width: 330px; width: 100%; justify-self: end; }
 .shortlist-heading { display: flex; align-items: center; justify-content: space-between; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
@@ -708,7 +708,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .mix-quests { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
 .mix-pools { display: flex; flex-direction: column; border-top: 1px solid var(--ink); }
 .mix-pool-row { display: grid; grid-template-columns: 30px minmax(0,1fr) auto auto; align-items: center; gap: 12px; padding: 11px 2px; border-bottom: 1px solid var(--line); }
-.mix-pool-number { display: grid; place-items: center; width: 28px; height: 28px; font-family: var(--mono); font-size: 11px; font-weight: 700; color: #fff; }
+.mix-pool-number { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-family: var(--mono); font-size: 11px; font-weight: 700; }
 .mix-pool-main { min-width: 0; }
 .mix-pool-main strong { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mix-pool-main small { font-family: var(--mono); font-size: 10px; color: var(--muted); }
