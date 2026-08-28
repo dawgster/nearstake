@@ -6,12 +6,19 @@ import { configDefaults } from 'vitest/config'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
-    // Scoped deliberately: near-kit and the wallet layer only need Buffer and a
-    // `global` shim. Polyfilling everything pulled ~200 KB of unused Node shims
-    // into the entry chunk.
+    // Scoped deliberately: near-kit and the wallet layer only need Buffer, a
+    // `global` shim and `process`. Polyfilling everything pulled ~200 KB of
+    // unused Node shims into the entry chunk.
+    //
+    // `process` is not optional despite looking it: near-connect-hooks pulls in
+    // is-my-json-valid -> generate-function -> util, which reads
+    // process.env.NODE_DEBUG at module scope. The rollup build does not reach
+    // that read, which is why it stayed green, but esbuild's dep pre-bundling
+    // does — so without the shim `npm run dev` dies on `process is not defined`
+    // before React mounts and serves a blank page.
     nodePolyfills({
       include: ['buffer'],
-      globals: { Buffer: true, global: true, process: false },
+      globals: { Buffer: true, global: true, process: true },
     }),
     react(),
   ],

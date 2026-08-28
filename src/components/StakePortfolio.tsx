@@ -234,21 +234,30 @@ export function StakePortfolio({ shortlist, shortlistTarget, onBack, onBuildMix 
     }
   };
 
-  return (
-    <main className="portfolio-page">
-      <section className="portfolio-hero">
+  // Nothing on this page can say anything without an account, so the whole
+  // page becomes the ask — the same shape the control room uses.
+  if (!signedAccountId) {
+    return (
+      <main id="main-content" className="portfolio-page connect-screen">
         <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
-        <div><p className="kicker">Your staking portfolio</p><h1>Your stake,<br /><em>in the open.</em></h1><p>See every pool relationship, manage the exit clock, and route withdrawn NEAR into a more diversified shortlist.</p></div>
-        {signedAccountId && <button className="portfolio-refresh" type="button" onClick={() => void loadPortfolio()} disabled={loading}><RefreshCw className={loading ? 'spin' : ''} size={16} /> Refresh on-chain</button>}
-      </section>
-
-      {!signedAccountId ? (
-        <section className="portfolio-connect-card">
-          <span><Wallet size={34} /></span><p className="kicker">Wallet required</p><h2>Let’s find your stake.</h2>
+        <section>
+          <span><Wallet size={34} /></span><p className="kicker">Your staking portfolio</p><h1>Let’s find<br /><em>your stake.</em></h1>
           <p>Connect the NEAR account that delegated to staking pools. NearStake only reads public contract balances until you choose an action.</p>
           <button className="primary-action" type="button" onClick={() => void signIn()}><Wallet size={17} /> Connect NEAR wallet</button>
         </section>
-      ) : loading && !portfolio ? (
+      </main>
+    );
+  }
+
+  return (
+    <main id="main-content" className="portfolio-page">
+      <section className="portfolio-hero">
+        <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
+        <div><p className="kicker">Your staking portfolio</p><h1>Your stake,<br /><em>in the open.</em></h1><p>See every pool relationship, manage the exit clock, and route withdrawn NEAR into a more diversified shortlist.</p></div>
+        <button className="portfolio-refresh" type="button" onClick={() => void loadPortfolio()} disabled={loading}><RefreshCw className={loading ? 'spin' : ''} size={16} /> Refresh on-chain</button>
+      </section>
+
+      {loading && !portfolio ? (
         <section className="portfolio-connect-card"><LoaderCircle className="spin" size={34} /><p className="kicker">Scanning pool relationships</p><h2>Following the trail…</h2><p>Discovering pools, then verifying every balance directly on-chain.</p></section>
       ) : (
         <div className="portfolio-layout">

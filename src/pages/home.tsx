@@ -295,7 +295,13 @@ const Home = () => {
   );
 
   const topBar = (
-    <TopBar onOpenStudio={openStudio} onOpenPortfolio={() => setView('portfolio')} onOpenControl={() => setView('control')} />
+    <TopBar
+      // A shared mix is not one of the nav destinations, so nothing is current.
+      active={mixId ? undefined : view}
+      onOpenStudio={openStudio}
+      onOpenPortfolio={() => setView('portfolio')}
+      onOpenControl={() => setView('control')}
+    />
   );
 
   if (mixId) {
@@ -376,7 +382,7 @@ const Home = () => {
 
       <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
 
-      <main className="discover-layout">
+      <main id="main-content" className="discover-layout">
         <section className="intro-column">
           <div className="intro-copy">
             <div className="live-label"><span className={feed?.live ? 'live' : ''} /> {!feed ? 'Connecting to mainnet' : feed.live ? 'Mainnet · live epoch' : 'Demo snapshot'}</div>
@@ -386,7 +392,12 @@ const Home = () => {
 
           <div className="capture-card">
             <div className="capture-icon"><ShieldHalf size={22} /><span>33%</span></div>
-            <div><p className="kicker">Excluded capture line · 33%</p><strong>{feed?.capture33Count ?? '…'} validators</strong><small>{feed?.capture33Count ? `The top ${feed.capture33Count} currently reach one-third of active stake, so NearStake removes them from discovery.` : 'Calculating and excluding the smallest top-validator coalition that reaches one-third of active stake.'}</small></div>
+            {/* Until the count is in there is no number to headline, so the
+                slot holds its shape rather than printing an ellipsis as if it
+                were the figure. */}
+            <div><p className="kicker">Excluded capture line · 33%</p>{feed?.capture33Count
+              ? <strong>{feed.capture33Count} validators</strong>
+              : <strong className="value-pending"><span className="value-skeleton" /></strong>}<small>{feed?.capture33Count ? `The top ${feed.capture33Count} currently reach one-third of active stake, so NearStake removes them from discovery.` : 'Calculating and excluding the smallest top-validator coalition that reaches one-third of active stake.'}</small></div>
           </div>
 
           <div className="how-it-works">
@@ -453,6 +464,10 @@ const Home = () => {
             </button>
           )}
 
+          {/* Lives with the deck rather than the shortlist rail: the rail is
+              hidden below 1100px, but the arrow keys still work there. */}
+          {currentValidator && <p className="keyboard-hint"><kbd>←</kbd><kbd>→</kbd> works too</p>}
+
           {feed && !currentValidator && (
             <div className="end-card">
               <span className="end-spark"><Sparkles size={28} /></span>
@@ -508,7 +523,6 @@ const Home = () => {
               {targetReached ? `Tune ${likedIds.length}-validator mix` : `Build early · ${likedIds.length}/${SHORTLIST_TARGET}`} <ArrowRight size={16} />
             </button>
           )}
-          <p className="keyboard-hint"><kbd>←</kbd><kbd>→</kbd> works too</p>
         </aside>
       </main>
 
@@ -534,7 +548,7 @@ const Home = () => {
 
 function RouteLoading({ label }: { label: string }) {
   return (
-    <main className="route-loading" role="status" aria-live="polite">
+    <main id="main-content" className="route-loading" role="status" aria-live="polite">
       <LoaderCircle className="spin" size={26} />
       <strong>{label}…</strong>
       <span>Checking the latest on-chain state.</span>
@@ -542,15 +556,19 @@ function RouteLoading({ label }: { label: string }) {
   );
 }
 
-function TopBar({ onOpenStudio, onOpenPortfolio, onOpenControl }: { onOpenStudio: () => void; onOpenPortfolio: () => void; onOpenControl: () => void }) {
+// The destination labels collapse to icons below 760px, so each one carries an
+// aria-label matching its visible text: without it the button is announced as
+// an unnamed control on exactly the viewport where the text is gone.
+function TopBar({ active, onOpenStudio, onOpenPortfolio, onOpenControl }: { active?: DiscoveryView; onOpenStudio: () => void; onOpenPortfolio: () => void; onOpenControl: () => void }) {
   return (
     <header className="topbar">
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <a className="brand" href="/" aria-label="NearStake home"><span className="brand-mark">N</span><span>NEAR<em>STAKE</em></span></a>
       <div className="topbar-center"><span>Sexy validators <b>NEAR</b> you</span><Sparkles size={14} /></div>
       <nav>
-        <button className="control-link" type="button" onClick={onOpenControl}><Activity size={15} /><span>Control room</span></button>
-        <button className="portfolio-link" type="button" onClick={onOpenPortfolio}><Landmark size={15} /><span>My stake</span></button>
-        <button className="owner-link" type="button" onClick={onOpenStudio} aria-label="I run a validator"><BadgeCheck size={15} /><span>I run a validator</span></button>
+        <button className="control-link" type="button" onClick={onOpenControl} aria-label="Control room" title="Control room" aria-current={active === 'control' ? 'page' : undefined}><Activity size={15} /><span>Control room</span></button>
+        <button className="portfolio-link" type="button" onClick={onOpenPortfolio} aria-label="My stake" title="My stake" aria-current={active === 'portfolio' ? 'page' : undefined}><Landmark size={15} /><span>My stake</span></button>
+        <button className="owner-link" type="button" onClick={onOpenStudio} aria-label="I run a validator" title="I run a validator"><BadgeCheck size={15} /><span>I run a validator</span></button>
         <WalletButton />
       </nav>
     </header>

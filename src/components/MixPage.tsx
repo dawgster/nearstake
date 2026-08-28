@@ -114,7 +114,7 @@ export function MixPage({ mixId, onImport, onBack }: MixPageProps) {
 
   if (state === 'error') {
     return (
-      <main className="mix-page">
+      <main id="main-content" className="mix-page">
         <section className="mix-card">
           <p className="kicker">Shared mix</p>
           <h1>This mix link<br /><em>doesn’t go anywhere.</em></h1>
@@ -126,7 +126,7 @@ export function MixPage({ mixId, onImport, onBack }: MixPageProps) {
   }
 
   return (
-    <main className="mix-page" ref={containerRef}>
+    <main id="main-content" className="mix-page" ref={containerRef}>
       <section className="mix-card">
         <button className="text-button mix-back" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
         <p className="kicker">A shared NEAR mix</p>

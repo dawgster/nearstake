@@ -404,7 +404,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
   if (receipts.length > 0) {
     const metaSuccess = mode === 'metapool';
     return (
-      <main className="plan-page success-page">
+      <main id="main-content" className="plan-page success-page">
         <section className="success-card">
           <span className={`success-icon${metaSuccess ? ' meta-success' : ''}`}>{metaSuccess ? <Vote size={38} /> : <BadgeCheck size={38} />}</span>
           <p className="kicker">{metaSuccess ? 'Votes are in' : 'It’s a match'}</p>
@@ -440,7 +440,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
   ));
 
   return (
-    <main className={`plan-page mode-${mode}`}>
+    <main id="main-content" className={`plan-page mode-${mode}`}>
       <div className="plan-header">
         <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to matches</button>
         <div>

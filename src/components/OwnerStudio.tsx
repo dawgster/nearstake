@@ -225,9 +225,12 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                 <span>2</span><p><strong>Sign profile</strong>NEP-413, no gas</p>
                 <span>3</span><p><strong>Publish</strong>Verified badge + media</p>
               </div>
+              {/* What the owner needs is the consequence for their profile.
+                  Which env var this deployment is missing is the operator's
+                  problem, and it belongs in the operator's docs. */}
               <p className="demo-note">{durableProfiles
                 ? 'Durable profile service connected. The server issues one-time nonces and decides which signed profiles and media are published.'
-                : 'Local profile mode: the ownership proof is verified, but the profile only exists in this browser. Configure VITE_PROFILE_API_BASE_URL for durable nonces, moderation, and publication.'}</p>
+                : 'This deployment stores profiles in your browser only. Your ownership proof is checked against mainnet, but the profile stays on this device — nobody else will see it, and clearing site data removes it.'}</p>
             </div>
 
             <div className="studio-form">
@@ -266,20 +269,22 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                     <div className="media-kind">
                       <button className={item.kind === 'image' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'image' } : entry))}><Camera size={15} /> Photo</button>
                       <button className={item.kind === 'video' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'video' } : entry))}><Video size={15} /> Video</button>
-                      <label className={`media-upload${uploadingIndex === index ? ' busy' : ''}`}>
-                        <input
-                          type="file"
-                          hidden
-                          accept={item.kind === 'video' ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp,image/gif'}
-                          onChange={(event) => {
-                            void handleMediaFile(index, event.target.files?.[0]);
-                            event.target.value = '';
-                          }}
-                        />
-                        {uploadingIndex === index ? <><LoaderCircle className="spin" size={13} /> {Math.round(uploadProgress * 100)}%</> : <><Upload size={13} /> Upload</>}
-                      </label>
                     </div>
                     <input aria-label={`Profile media URL ${index + 1}`} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
+                    {/* An action, not a mode — so it sits after the field it
+                        fills rather than inside the photo/video toggle. */}
+                    <label className={`media-upload${uploadingIndex === index ? ' busy' : ''}`}>
+                      <input
+                        type="file"
+                        hidden
+                        accept={item.kind === 'video' ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp,image/gif'}
+                        onChange={(event) => {
+                          void handleMediaFile(index, event.target.files?.[0]);
+                          event.target.value = '';
+                        }}
+                      />
+                      {uploadingIndex === index ? <><LoaderCircle className="spin" size={13} /> {Math.round(uploadProgress * 100)}%</> : <><Upload size={13} /> Upload</>}
+                    </label>
                     {media.length > 1 && <button className="remove-media" type="button" onClick={() => setMedia((items) => items.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove media ${index + 1}`}><Trash2 size={15} /></button>}
                   </div>
                 ))}

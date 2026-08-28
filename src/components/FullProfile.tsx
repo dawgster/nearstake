@@ -160,15 +160,15 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
             </section>
 
             <section className="profile-story">
+              {/* The provenance badge and share action share the kicker's line
+                  so the serif tagline gets the column to itself. */}
               <div className="profile-story-head">
-                <div>
-                  <p className="kicker">The full profile</p>
-                  <h3>{validator.tagline}</h3>
-                </div>
+                <p className="kicker">The full profile</p>
                 {validator.ownerVerified ? <span className="story-verified"><BadgeCheck size={17} /> {validator.profilePublication === 'remote' ? 'Published owner profile' : 'Owner proof · local'}</span> : <span className="story-verified chain"><ShieldCheck size={17} /> On-chain stats</span>}
                 <button className="share-profile" type="button" onClick={() => void shareProfile()}>
                   {shareLabel === 'Copied' ? <Check size={15} /> : <Share2 size={15} />} {shareLabel} profile
                 </button>
+                <h3>{validator.tagline}</h3>
               </div>
 
               <div className="full-stat-grid">

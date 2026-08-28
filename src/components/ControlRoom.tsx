@@ -268,7 +268,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
 
   if (!signedAccountId) {
     return (
-      <main className="control-room control-connect">
+      <main id="main-content" className="control-room connect-screen control-connect">
         <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
         <section><span><Gauge size={38} /></span><p className="kicker">NearStake control room</p><h1>One place for<br /><em>every moving part.</em></h1><p>Connect the account you stake and vote with to reconcile transactions, monitor exit clocks, and compare your live portfolio to its target.</p><button className="primary-action" type="button" onClick={() => void signIn()}><Wallet size={17} /> Connect NEAR wallet</button></section>
       </main>
@@ -276,7 +276,7 @@ export function ControlRoom({ shortlist, onBack, onOpenPortfolio, onBuildMix }: 
   }
 
   return (
-    <main className="control-room">
+    <main id="main-content" className="control-room">
       <header className="control-hero">
         <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
         <div><p className="kicker">NearStake control room</p><h1>Keep the mix<br /><em>honest.</em></h1><p>Actual balances, target drift, action deadlines, and transaction finality for <strong>{signedAccountId}</strong>.</p></div>
