@@ -3,8 +3,17 @@ import type { DiscoveryView } from '@/types';
 const PATHS: Record<DiscoveryView, string> = {
   discover: '/',
   plan: '/plan',
-  portfolio: '/portfolio',
   control: '/control',
+  'control-positions': '/control/positions',
+};
+
+/**
+ * Paths that no longer own a view but are still sitting in bookmarks and shared
+ * links. `/portfolio` was the standalone "My stake" page before it became the
+ * control center's Positions tab.
+ */
+const LEGACY_PATHS: Record<string, DiscoveryView> = {
+  '/portfolio': 'control-positions',
 };
 
 const VALIDATOR_PATH_PATTERN = /^\/validator\/([^/]+)\/?$/;
@@ -37,5 +46,5 @@ export function viewFromPath(pathname: string): DiscoveryView {
   const normalized = pathname.replace(/\/+$/, '') || '/';
   if (VALIDATOR_PATH_PATTERN.test(normalized) || MIX_PATH_PATTERN.test(normalized)) return 'discover';
   const match = (Object.keys(PATHS) as DiscoveryView[]).find((view) => PATHS[view] === normalized);
-  return match ?? 'discover';
+  return match ?? LEGACY_PATHS[normalized] ?? 'discover';
 }

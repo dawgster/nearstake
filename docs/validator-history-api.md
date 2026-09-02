@@ -52,4 +52,4 @@ A service that reads the `validators` RPC once per epoch has the whole set, for 
 - Serve CORS for the app's origin, rate limit, and stay read-only and unauthenticated — every value it returns is already public chain state.
 - Degrade visibly: the client shows an explicit "unavailable" state on error and never presents a gap in the index as a flat trend.
 
-An outage here affects only the scorecard. Discovery, allocation, staking and the control room all read from NEAR directly and are unaffected.
+An outage here affects only the scorecard. Discovery, allocation, staking and the control center all read from NEAR directly and are unaffected.

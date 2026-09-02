@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Variants } from 'motion/react';
-import { Activity, ArrowRight, BadgeCheck, Heart, Landmark, LoaderCircle, RotateCcw, ShieldCheck, ShieldHalf, Shuffle, Sparkles, X } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Gauge, Heart, LoaderCircle, RotateCcw, ShieldCheck, ShieldHalf, Shuffle, Sparkles, X } from 'lucide-react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
@@ -27,11 +27,10 @@ const deckCardVariants: Variants = {
 };
 
 const AllocationBuilder = lazy(() => import('@/components/AllocationBuilder').then((module) => ({ default: module.AllocationBuilder })));
-const ControlRoom = lazy(() => import('@/components/ControlRoom').then((module) => ({ default: module.ControlRoom })));
+const ControlCenter = lazy(() => import('@/components/ControlCenter').then((module) => ({ default: module.ControlCenter })));
 const FullProfile = lazy(() => import('@/components/FullProfile').then((module) => ({ default: module.FullProfile })));
 const MixPage = lazy(() => import('@/components/MixPage').then((module) => ({ default: module.MixPage })));
 const OwnerStudio = lazy(() => import('@/components/OwnerStudio').then((module) => ({ default: module.OwnerStudio })));
-const StakePortfolio = lazy(() => import('@/components/StakePortfolio').then((module) => ({ default: module.StakePortfolio })));
 
 const Home = () => {
   const restored = useRef(readSession()).current;
@@ -295,7 +294,7 @@ const Home = () => {
   );
 
   const topBar = (
-    <TopBar onOpenStudio={openStudio} onOpenPortfolio={() => setView('portfolio')} onOpenControl={() => setView('control')} />
+    <TopBar onOpenStudio={openStudio} onOpenControl={() => setView('control')} />
   );
 
   if (mixId) {
@@ -342,27 +341,20 @@ const Home = () => {
     );
   }
 
-  if (view === 'portfolio') {
+  if (view === 'control' || view === 'control-positions') {
     return (
       <div className="app-shell">
         {topBar}
-        <Suspense fallback={<RouteLoading label="Reading your staking portfolio" />}>
-          <ErrorBoundary label="Your staking portfolio" onReset={() => setView('discover')}>
-            <StakePortfolio shortlist={matchedValidators} shortlistTarget={SHORTLIST_TARGET} onBack={() => setView('discover')} onBuildMix={() => setView(matchedValidators.length ? 'plan' : 'discover')} />
-          </ErrorBoundary>
-        </Suspense>
-        {studio}
-      </div>
-    );
-  }
-
-  if (view === 'control') {
-    return (
-      <div className="app-shell">
-        {topBar}
-        <Suspense fallback={<RouteLoading label="Reconciling the control room" />}>
-          <ErrorBoundary label="The control room" onReset={() => setView('discover')}>
-            <ControlRoom shortlist={matchedValidators} onBack={() => setView('discover')} onOpenPortfolio={() => setView('portfolio')} onBuildMix={() => setView(matchedValidators.length ? 'plan' : 'discover')} />
+        <Suspense fallback={<RouteLoading label="Reconciling your control center" />}>
+          <ErrorBoundary label="The control center" onReset={() => setView('discover')}>
+            <ControlCenter
+              shortlist={matchedValidators}
+              shortlistTarget={SHORTLIST_TARGET}
+              tab={view === 'control-positions' ? 'positions' : 'overview'}
+              onTabChange={(tab) => setView(tab === 'positions' ? 'control-positions' : 'control')}
+              onBack={() => setView('discover')}
+              onBuildMix={() => setView(matchedValidators.length ? 'plan' : 'discover')}
+            />
           </ErrorBoundary>
         </Suspense>
         {studio}
@@ -542,14 +534,13 @@ function RouteLoading({ label }: { label: string }) {
   );
 }
 
-function TopBar({ onOpenStudio, onOpenPortfolio, onOpenControl }: { onOpenStudio: () => void; onOpenPortfolio: () => void; onOpenControl: () => void }) {
+function TopBar({ onOpenStudio, onOpenControl }: { onOpenStudio: () => void; onOpenControl: () => void }) {
   return (
     <header className="topbar">
       <a className="brand" href="/" aria-label="NearStake home"><span className="brand-mark">N</span><span>NEAR<em>STAKE</em></span></a>
       <div className="topbar-center"><span>Sexy validators <b>NEAR</b> you</span><Sparkles size={14} /></div>
       <nav>
-        <button className="control-link" type="button" onClick={onOpenControl}><Activity size={15} /><span>Control room</span></button>
-        <button className="portfolio-link" type="button" onClick={onOpenPortfolio}><Landmark size={15} /><span>My stake</span></button>
+        <button className="control-link" type="button" onClick={onOpenControl}><Gauge size={15} /><span>Control center</span></button>
         <button className="owner-link" type="button" onClick={onOpenStudio} aria-label="I run a validator"><BadgeCheck size={15} /><span>I run a validator</span></button>
         <WalletButton />
       </nav>

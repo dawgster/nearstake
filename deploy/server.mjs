@@ -205,7 +205,7 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  // Client-side routes (/plan, /portfolio, /control) have no file behind them.
+  // Client-side routes (/plan, /control, /control/positions) have no file behind them.
   try {
     const shell = await loadShell();
     send(response, 200, shell, { 'Content-Type': CONTENT_TYPES['.html'], 'Cache-Control': 'no-cache' });

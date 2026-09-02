@@ -87,7 +87,7 @@ export async function measureEpochsPerYear(epochStartHeight: number): Promise<nu
   return measured ?? fallback;
 }
 
-// The portfolio and builder pages ask about overlapping pool sets, so the
+// The control center and builder pages ask about overlapping pool sets, so the
 // reward read is cached per epoch rather than paid again per page.
 let rewardApysByEpoch: { epochStartHeight: number; apys: Map<string, number> } | undefined;
 
