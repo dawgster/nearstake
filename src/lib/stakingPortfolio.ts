@@ -31,6 +31,13 @@ export interface StakingPortfolio {
   accountId: string;
   positions: StakingPosition[];
   discoveryComplete: boolean;
+  /**
+   * Every pool was discovered AND every balance verified, so the totals are the
+   * whole account. False means positions are missing and any sum built from
+   * them understates the truth — callers that persist a total (the daily
+   * balance history) must not record one.
+   */
+  totalsComplete: boolean;
   warning?: string;
 }
 
@@ -141,7 +148,7 @@ export async function fetchStakingPortfolio(accountId: string, extraPoolIds: str
     return aTotal > bTotal ? -1 : 1;
   });
 
-  return { accountId, positions, discoveryComplete, warning };
+  return { accountId, positions, discoveryComplete, totalsComplete: discoveryComplete && failedVerifications === 0, warning };
 }
 
 export function portfolioTotals(positions: StakingPosition[]): PortfolioTotals {
