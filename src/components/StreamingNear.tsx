@@ -1,3 +1,4 @@
+import { NearSymbol } from '@/components/NearSymbol';
 import { formatYoctoNearFixed } from '@/lib/allocation';
 import { useAccruingBalance } from '@/hooks/useAccruingBalance';
 
@@ -21,7 +22,7 @@ export function StreamingNear({ baseYocto, apyPercent, decimals = 8 }: Streaming
         ? `Streaming the estimated reward accrual at ${apyPercent?.toFixed(2)}% net APY. An estimate, re-anchored to your real balance on every refresh — actual NEAR rewards post per epoch.`
         : undefined}
     >
-      {streaming ? '≈ ' : ''}{formatYoctoNearFixed(displayYocto, decimals)} Ⓝ
+      {streaming ? '≈ ' : ''}{formatYoctoNearFixed(displayYocto, decimals)}<NearSymbol />
     </strong>
   );
 }

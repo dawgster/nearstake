@@ -9,6 +9,7 @@ import { fetchMetaPoolVotingState, formatVotingPower, voteExpiryStatus, type Met
 import { beginOperation, dismissOperation, expireStaleOperations, listOperations, markOperationUnknown, reconcileOperations, recordSubmittedOperation, subscribeOperations, type OperationRecord, type OperationStatus } from '@/lib/operations';
 import { actualPortfolioImpact, calculatePortfolioDrift, diversificationImpact, getPortfolioTarget, subscribePortfolioTargets, type PortfolioTarget } from '@/lib/portfolioTargets';
 import { fetchStakingPortfolio, portfolioTotals, type StakingPortfolio } from '@/lib/stakingPortfolio';
+import { NearSymbol } from '@/components/NearSymbol';
 import { PositionsPanel } from '@/components/PositionsPanel';
 import { Sparkline } from '@/components/Sparkline';
 import { StreamingNear } from '@/components/StreamingNear';
@@ -35,12 +36,13 @@ const statusLabels: Record<OperationStatus, string> = {
   unknown: 'Needs verification',
 };
 
+/** Digits only — every call site pairs this with a <NearSymbol />. */
 function displayNear(value: bigint, decimals = 4) {
   const magnitude = value < 0n ? -value : value;
-  if (magnitude === 0n) return '0 Ⓝ';
+  if (magnitude === 0n) return '0';
   const formatted = formatYoctoNear(magnitude, decimals);
   // A non-zero balance must never render as a flat 0.
-  return `${formatted === '0' ? `<0.${'0'.repeat(Math.max(0, decimals - 1))}1` : formatted} Ⓝ`;
+  return formatted === '0' ? `<0.${'0'.repeat(Math.max(0, decimals - 1))}1` : formatted;
 }
 
 function operationIcon(status: OperationStatus) {
@@ -312,8 +314,8 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
           <StreamingNear baseYocto={totals.staked > 0n ? totals.staked : undefined} apyPercent={weightedNetApy} decimals={6} />
           <small>{stakedPoolCount} pool{stakedPoolCount === 1 ? '' : 's'}{weightedNetApy === undefined ? '' : ` · ≈${weightedNetApy.toFixed(2)}% net APY`}</small>
         </div>
-        <div><span>Cooling down</span><strong>{displayNear(totals.unbonding)}</strong><small>Waiting four epochs</small></div>
-        <div className={totals.withdrawable > 0n ? 'ready' : ''}><span>Ready</span><strong>{displayNear(totals.withdrawable)}</strong><small>Available to withdraw</small></div>
+        <div><span>Cooling down</span><strong>{displayNear(totals.unbonding)}<NearSymbol /></strong><small>Waiting four epochs</small></div>
+        <div className={totals.withdrawable > 0n ? 'ready' : ''}><span>Ready</span><strong>{displayNear(totals.withdrawable)}<NearSymbol /></strong><small>Available to withdraw</small></div>
         <div className={inboxCount ? 'attention' : ''}><span>Needs you</span><strong>{inboxCount}</strong><small>{openOperations.length} open operation{openOperations.length === 1 ? '' : 's'}</small></div>
       </section>
 
@@ -349,16 +351,16 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
               <div className="growth-chart">
                 <Sparkline values={growthSeries} width={560} height={90} label={`Total NEAR across the last ${growthSeries.length} daily snapshots`} className="growth-sparkline" />
                 <div className="growth-meta">
-                  <span>{formatYoctoNear(BigInt(balanceSeries[0].totalYocto), 2)} Ⓝ first snapshot</span>
+                  <span>{formatYoctoNear(BigInt(balanceSeries[0].totalYocto), 2)}<NearSymbol /> first snapshot</span>
                   <strong className={growthDelta !== undefined && growthDelta >= 0 ? 'up' : 'down'}>
-                    {growthDelta !== undefined ? `${growthDelta >= 0 ? '+' : ''}${growthDelta.toFixed(3)} Ⓝ` : ''}{' '}
-                    {growthNow !== undefined ? <span className="growth-now" title={accruing.streaming ? `Streaming the estimated reward accrual at ${weightedNetApy?.toFixed(2)}% net APY — an estimate, re-anchored to your real balances on every refresh. Actual NEAR rewards post per epoch.` : undefined}>≈ {formatYoctoNear(growthNow, 8)} Ⓝ</span> : `${formatYoctoNear(BigInt(balanceSeries.at(-1)!.totalYocto), 2)} Ⓝ`}
+                    {growthDelta !== undefined ? <>{growthDelta >= 0 ? '+' : ''}{growthDelta.toFixed(3)}<NearSymbol /></> : null}{' '}
+                    {growthNow !== undefined ? <span className="growth-now" title={accruing.streaming ? `Streaming the estimated reward accrual at ${weightedNetApy?.toFixed(2)}% net APY — an estimate, re-anchored to your real balances on every refresh. Actual NEAR rewards post per epoch.` : undefined}>≈ {formatYoctoNear(growthNow, 8)}<NearSymbol /></span> : <>{formatYoctoNear(BigInt(balanceSeries.at(-1)!.totalYocto), 2)}<NearSymbol /></>}
                   </strong>
                   <span>{balanceSeries.length} daily snapshot{balanceSeries.length === 1 ? '' : 's'}</span>
                 </div>
                 {realizedYield.total > 0n && (
                   <p className="realized-yield">
-                    <strong>≈ {formatYoctoNear(realizedYield.total, 4)} Ⓝ earned</strong> across your pools over the last {realizedYield.epochsConsidered} indexed epochs — your share of their actually paid rewards, after fees.
+                    <strong>≈ {formatYoctoNear(realizedYield.total, 4)}<NearSymbol /> earned</strong> across your pools over the last {realizedYield.epochsConsidered} indexed epochs — your share of their actually paid rewards, after fees.
                   </p>
                 )}
               </div>
@@ -386,7 +388,7 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
                   <div key={row.poolId} className={`drift-row ${row.direction}`}>
                     <div><strong>{row.poolId}</strong><small>{row.actualPercent.toFixed(2)}% actual · {row.targetPercent}% target</small></div>
                     <span>{row.direction === 'on-target' ? 'On target' : `${row.driftPercent > 0 ? '+' : ''}${row.driftPercent.toFixed(2)} pp`}</span>
-                    <em>{row.direction === 'over' ? `${displayNear(BigInt(row.differenceYocto))} to unbond` : row.direction === 'under' ? `${displayNear(BigInt(row.differenceYocto))} to add` : 'Balanced'}</em>
+                    <em>{row.direction === 'on-target' ? 'Balanced' : <>{displayNear(BigInt(row.differenceYocto))}<NearSymbol /> to {row.direction === 'over' ? 'unbond' : 'add'}</>}</em>
                   </div>
                 ))}
                 <div className="staged-warning"><Clock3 size={16} /><p>Rebalance is staged: unstake excess, wait four epochs, withdraw, then add to underweight pools. NearStake never presents that as one atomic trade.</p></div>
@@ -398,9 +400,9 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
           <section className="control-panel inbox-panel">
             <header><div><p className="kicker">Action inbox</p><h2>What needs you</h2></div><span className="inbox-count">{inboxCount}</span></header>
             <div className="inbox-list">
-              {readyPositions.length > 0 && <button type="button" onClick={() => onTabChange('positions')}><span className="inbox-icon ready"><CheckCircle2 size={18} /></span><div><strong>Withdraw ready stake</strong><small>{readyPositions.length} pool{readyPositions.length === 1 ? '' : 's'} · {displayNear(totals.withdrawable)}</small></div><ArrowRight size={15} /></button>}
+              {readyPositions.length > 0 && <button type="button" onClick={() => onTabChange('positions')}><span className="inbox-icon ready"><CheckCircle2 size={18} /></span><div><strong>Withdraw ready stake</strong><small>{readyPositions.length} pool{readyPositions.length === 1 ? '' : 's'} · {displayNear(totals.withdrawable)}<NearSymbol /></small></div><ArrowRight size={15} /></button>}
               {coolingPositions.length > 0 && <button type="button" onClick={() => onTabChange('positions')}><span className="inbox-icon cooling"><Clock3 size={18} /></span><div><strong>Unbonding in progress</strong><small>{coolingPositions.length} pool{coolingPositions.length === 1 ? '' : 's'} · check after four epochs</small></div><ArrowRight size={15} /></button>}
-              {urgentVotes.length > 0 && <button type="button" onClick={() => void refreshVotes()} disabled={refreshingVotes}><span className="inbox-icon vote"><Vote size={18} /></span><div><strong>{urgentVotes.some((vote) => vote.state === 'expired') ? 'Meta Pool votes expired' : 'Meta Pool refresh due'}</strong><small>{urgentVotes[0].state === 'expired' ? 'Refresh to restore validator direction' : `${urgentVotes[0].daysRemaining} days until earliest expiry`} · costs 0.01 Ⓝ</small></div>{refreshingVotes ? <LoaderCircle className="spin" size={15} /> : <RotateCw size={15} />}</button>}
+              {urgentVotes.length > 0 && <button type="button" onClick={() => void refreshVotes()} disabled={refreshingVotes}><span className="inbox-icon vote"><Vote size={18} /></span><div><strong>{urgentVotes.some((vote) => vote.state === 'expired') ? 'Meta Pool votes expired' : 'Meta Pool refresh due'}</strong><small>{urgentVotes[0].state === 'expired' ? 'Refresh to restore validator direction' : `${urgentVotes[0].daysRemaining} days until earliest expiry`} · costs 0.01<NearSymbol /></small></div>{refreshingVotes ? <LoaderCircle className="spin" size={15} /> : <RotateCw size={15} />}</button>}
               {!inboxCount && <div className="inbox-clear"><CheckCircle2 size={24} /><strong>Nothing urgent.</strong><p>Pool exits and Meta Pool vote deadlines will appear here.</p></div>}
             </div>
             {metaVoteExpiries.length > 0 && urgentVotes.length === 0 && <div className="vote-health"><Vote size={15} /><span>{metaVoteExpiries.length} validator vote{metaVoteExpiries.length === 1 ? '' : 's'} healthy · earliest expiry in {metaVoteExpiries[0].daysRemaining} days</span><button type="button" onClick={() => void refreshVotes()} disabled={refreshingVotes}>Refresh now</button></div>}

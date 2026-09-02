@@ -20,6 +20,7 @@ import {
   type MetaPoolVoteAction,
   type MetaPoolVotingState,
 } from '@/lib/metapool';
+import { NearSymbol } from '@/components/NearSymbol';
 import { beginOperation, markOperationUnknown, recordSubmittedOperation, transactionHash } from '@/lib/operations';
 import { compareDistributionConcentration, diversificationImpact, savePortfolioTarget } from '@/lib/portfolioTargets';
 import { verifyPoolCompatibility, getPoolMetadata } from '@/lib/validators';
@@ -496,7 +497,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
                   <span className={`mini-avatar accent-${validator.accent}`}>{index + 1}</span>
                   <div className="weight-main">
                     <div><strong>{validator.accountId}</strong><span>{mode === 'direct'
-                      ? directAllocation ? `${formatYoctoNear(BigInt(directAllocation.amountYocto), 4)} Ⓝ` : '—'
+                      ? directAllocation ? <>{formatYoctoNear(BigInt(directAllocation.amountYocto), 4)}<NearSymbol /></> : '—'
                       : voteTarget ? `${formatVotingPower(BigInt(voteTarget.votingPower), 2)} VP` : '—'}</span></div>
                     <p className="weight-apy"><span>Est. net APY</span>{formatNetApy(netApyPercent({
                       feePercent: feeFor(validator),
@@ -558,7 +559,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
               <>
                 <div><span>Method</span><strong>deposit_and_stake</strong></div>
                 <div><span>Pool contracts</span><strong>{directPlan.allocations.length}</strong></div>
-                <div><span>Total</span><strong>{totalNear || '0'} Ⓝ</strong></div>
+                <div><span>Total</span><strong>{totalNear || '0'}<NearSymbol /></strong></div>
                 {weightedNetApy !== undefined && <div><span>Est. net APY</span><strong>{weightedNetApy.toFixed(2)}%</strong></div>}
               </>
             ) : (
@@ -674,7 +675,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
           <button className="primary-action stake-action" type="button" onClick={() => void (mode === 'direct' ? stakeDirectly() : distributeMetaPoolVotes())} disabled={activeButtonDisabled}>
             {pending ? <><LoaderCircle className="spin" size={18} /> Waiting for wallet…</>
               : mode === 'direct'
-                ? signedAccountId ? <><ShieldCheck size={18} /> Review & stake {totalNear || '0'} Ⓝ</> : <><Wallet size={18} /> Connect wallet to stake</>
+                ? signedAccountId ? <><ShieldCheck size={18} /> Review &amp; stake {totalNear || '0'}<NearSymbol /></> : <><Wallet size={18} /> Connect wallet to stake</>
                 : signedAccountId ? <><Vote size={18} /> Review {metaActionCount} vote update{metaActionCount === 1 ? '' : 's'}</> : <><Wallet size={18} /> Connect wallet to vote</>}
           </button>
           <p className="fine-print">{mode === 'direct' ? 'NearStake never receives custody. This is a diversification tool, not investment advice.' : 'NearStake reads current positions again before submission and never moves mpDAO or NEAR.'}</p>
