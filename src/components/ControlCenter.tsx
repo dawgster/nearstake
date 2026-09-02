@@ -8,7 +8,7 @@ import { usePoolsHistory } from '@/hooks/usePoolsHistory';
 import { fetchMetaPoolVotingState, formatVotingPower, voteExpiryStatus, type MetaPoolVotingState } from '@/lib/metapool';
 import { beginOperation, dismissOperation, expireStaleOperations, listOperations, markOperationUnknown, reconcileOperations, recordSubmittedOperation, subscribeOperations, type OperationRecord, type OperationStatus } from '@/lib/operations';
 import { actualPortfolioImpact, calculatePortfolioDrift, diversificationImpact, getPortfolioTarget, subscribePortfolioTargets, type PortfolioTarget } from '@/lib/portfolioTargets';
-import { fetchStakingPortfolio, portfolioTotals, type StakingPortfolio } from '@/lib/stakingPortfolio';
+import { fetchStakingPortfolio, portfolioTotals, type PortfolioTotals, type StakingPortfolio } from '@/lib/stakingPortfolio';
 import { NearSymbol } from '@/components/NearSymbol';
 import { PositionsPanel } from '@/components/PositionsPanel';
 import { Sparkline } from '@/components/Sparkline';
@@ -43,6 +43,15 @@ function displayNear(value: bigint, decimals = 4) {
   const formatted = formatYoctoNear(magnitude, decimals);
   // A non-zero balance must never render as a flat 0.
   return formatted === '0' ? `<0.${'0'.repeat(Math.max(0, decimals - 1))}1` : formatted;
+}
+
+/**
+ * Everything the account holds inside staking pools. Stake that finishes
+ * unbonding moves to `withdrawable`, so a total that omits it reports a
+ * maturing position as a loss.
+ */
+function heldInPools(totals: PortfolioTotals) {
+  return totals.staked + totals.unbonding + totals.withdrawable;
 }
 
 function operationIcon(status: OperationStatus) {
@@ -153,15 +162,22 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
     void getBalance(signedAccountId).then((liquid) => {
       if (cancelled) return;
       setLiquidYocto(liquid);
+      // A read that lost pools to a FastNEAR timeout or a failed contract call
+      // sums to less than the account holds. Recording it would write a cliff
+      // into the history — and because the snapshot upserts by date, it would
+      // overwrite a good reading taken earlier the same day.
+      if (!portfolio.totalsComplete) return;
       const onChainTotals = portfolioTotals(portfolio.positions);
-      setBalanceSeries(recordBalanceSnapshot(signedAccountId, (onChainTotals.staked + onChainTotals.unbonding + liquid).toString()));
+      setBalanceSeries(recordBalanceSnapshot(signedAccountId, (heldInPools(onChainTotals) + liquid).toString()));
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [getBalance, portfolio, signedAccountId]);
 
-  const growthSeries = useMemo(() => balanceSeries.map((snapshot) => Number(BigInt(snapshot.totalYocto) / 10n ** 18n) / 1000), [balanceSeries]);
-  const growthDelta = growthSeries.length >= 2
-    ? growthSeries.at(-1)! - growthSeries[0]
+  // 1e18 in BigInt keeps micro-NEAR precision; the remaining 1e6 lands in NEAR.
+  const growthSeries = useMemo(() => balanceSeries.map((snapshot) => Number(BigInt(snapshot.totalYocto) / 10n ** 18n) / 1e6), [balanceSeries]);
+  // Displayed from the exact yocto figures rather than the plotted floats.
+  const growthDeltaYocto = balanceSeries.length >= 2
+    ? BigInt(balanceSeries.at(-1)!.totalYocto) - BigInt(balanceSeries[0].totalYocto)
     : undefined;
   const drift = useMemo(() => target ? calculatePortfolioDrift(positions, target) : [], [positions, target]);
   const actualImpact = useMemo(() => actualPortfolioImpact(positions), [positions]);
@@ -212,8 +228,9 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
   const accruing = useAccruingBalance(totals.staked > 0n ? totals.staked : undefined, weightedNetApy);
   const growthNow = useMemo(() => {
     if (accruing.displayYocto === undefined || liquidYocto === undefined) return undefined;
-    return liquidYocto + totals.unbonding + accruing.displayYocto;
-  }, [accruing.displayYocto, liquidYocto, totals.unbonding]);
+    // accruing.displayYocto is the staked bucket, streaming.
+    return liquidYocto + totals.unbonding + totals.withdrawable + accruing.displayYocto;
+  }, [accruing.displayYocto, liquidYocto, totals.unbonding, totals.withdrawable]);
 
   // Realized yield, approximated from the history index: each pool's actual
   // paid rewards for the epochs it was indexed, scaled by your share of the
@@ -352,8 +369,8 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
                 <Sparkline values={growthSeries} width={560} height={90} label={`Total NEAR across the last ${growthSeries.length} daily snapshots`} className="growth-sparkline" />
                 <div className="growth-meta">
                   <span>{formatYoctoNear(BigInt(balanceSeries[0].totalYocto), 2)}<NearSymbol /> first snapshot</span>
-                  <strong className={growthDelta !== undefined && growthDelta >= 0 ? 'up' : 'down'}>
-                    {growthDelta !== undefined ? <>{growthDelta >= 0 ? '+' : ''}{growthDelta.toFixed(3)}<NearSymbol /></> : null}{' '}
+                  <strong className={growthDeltaYocto !== undefined && growthDeltaYocto >= 0n ? 'up' : 'down'}>
+                    {growthDeltaYocto !== undefined ? <>{growthDeltaYocto >= 0n ? '+' : '−'}{formatYoctoNear(growthDeltaYocto < 0n ? -growthDeltaYocto : growthDeltaYocto, 4)}<NearSymbol /></> : null}{' '}
                     {growthNow !== undefined ? <span className="growth-now" title={accruing.streaming ? `Streaming the estimated reward accrual at ${weightedNetApy?.toFixed(2)}% net APY — an estimate, re-anchored to your real balances on every refresh. Actual NEAR rewards post per epoch.` : undefined}>≈ {formatYoctoNear(growthNow, 8)}<NearSymbol /></span> : <>{formatYoctoNear(BigInt(balanceSeries.at(-1)!.totalYocto), 2)}<NearSymbol /></>}
                   </strong>
                   <span>{balanceSeries.length} daily snapshot{balanceSeries.length === 1 ? '' : 's'}</span>
@@ -365,7 +382,10 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
                 )}
               </div>
             ) : (
-              <div className="control-empty"><p>NearStake takes one snapshot per day of your liquid + staked + unbonding total, taken when you open the control center. The chart appears on your next visit.</p></div>
+              <div className="control-empty"><p>NearStake takes one snapshot per day of your liquid + staked + unbonding total, taken when you open the control center. Staking moves NEAR between those buckets without changing the total, so the line tracks rewards landing — less whatever gas your transactions burn. The chart appears on your next visit.</p></div>
+            )}
+            {portfolio && !portfolio.totalsComplete && (
+              <p className="growth-skipped">Today’s snapshot was skipped: some pool balances could not be read, so the total would understate what you hold.</p>
             )}
           </section>
 

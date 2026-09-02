@@ -12,6 +12,7 @@ import { formatEta, useEpochClock } from '@/hooks/useEpochClock';
 import { clearSession, readSession, restoreDeckOrder, writeSession, type DiscoverySession } from '@/lib/session';
 import { addToShortlist, shortlistAtCapacity } from '@/lib/shortlist';
 import { fetchSharedValidator, fetchValidatorFeed, getPoolMetadata, reshuffleValidatorDeck } from '@/lib/validators';
+import { dropLegacyBalanceHistory } from '@/lib/balanceHistory';
 import { dropLegacyLocalHistory } from '@/lib/validatorHistory';
 import type { DiscoveryView, SavedValidatorProfile, ValidatorFeed, ValidatorProfile } from '@/types';
 
@@ -98,8 +99,9 @@ const Home = () => {
   useEffect(() => { void loadFeed(restored); }, [loadFeed, restored]);
 
   // Epoch history moved to the history service; clear what earlier versions
-  // accumulated in this browser.
-  useEffect(() => { dropLegacyLocalHistory(); }, []);
+  // accumulated in this browser. Balance snapshots from before the
+  // withdrawable-bucket fix go the same way — see balanceHistory.
+  useEffect(() => { dropLegacyLocalHistory(); dropLegacyBalanceHistory(); }, []);
 
   const validators = useMemo(() => feed?.validators ?? [], [feed]);
   const epochClock = useEpochClock(feed?.epochStartHeight);
