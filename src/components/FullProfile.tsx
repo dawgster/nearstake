@@ -6,6 +6,7 @@ import { useDialog } from '@/hooks/useDialog';
 import { useShareProfile } from '@/hooks/useShareProfile';
 import { compactStake } from '@/lib/allocation';
 import { formatFeeNote, formatNetApy, netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
+import { NearSymbol } from '@/components/NearSymbol';
 import { Sparkline } from '@/components/Sparkline';
 import { fetchValidatorTrend, validatorHistoryConfigured, type ValidatorTrend } from '@/lib/validatorHistory';
 import { measureCurrentEpochsPerYear } from '@/lib/validators';
@@ -174,7 +175,7 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
               <div className="full-stat-grid">
                 <div className="stake-stat">
                   <span>Current stake</span>
-                  <strong>{compactStake(validator.stakeYocto)} Ⓝ</strong>
+                  <strong>{compactStake(validator.stakeYocto)}<NearSymbol /></strong>
                   <div className={`network-share${validator.stakeSharePercent === undefined ? ' pending' : ''}`}>
                     {validator.stakeSharePercent === undefined ? (
                       <span>Share calculating…</span>

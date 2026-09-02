@@ -6,6 +6,7 @@ import { formatYoctoNear } from '@/lib/allocation';
 import { beginOperation, markOperationUnknown, recordSubmittedOperation } from '@/lib/operations';
 import { measureCurrentEpochsPerYear } from '@/lib/validators';
 import { netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
+import { NearSymbol } from '@/components/NearSymbol';
 import { Sparkline } from '@/components/Sparkline';
 import { watchPools, pushConfigured } from '@/lib/push';
 import { buildUnstakePlan, readStakingPoolAccount, type StakingPosition, type UnstakePlan } from '@/lib/stakingPortfolio';
@@ -233,7 +234,7 @@ export function PositionsPanel({
         </div>
 
         {!positions.length ? (
-          <div className="no-positions"><span>0 Ⓝ</span><h3>No active pool balances found.</h3><p>This account has no staked, unbonding, or withdrawable balances in the discovered staking pools.</p><button className="primary-action" type="button" onClick={onBack}>Discover validators <ArrowRight size={16} /></button></div>
+          <div className="no-positions"><span>0<NearSymbol /></span><h3>No active pool balances found.</h3><p>This account has no staked, unbonding, or withdrawable balances in the discovered staking pools.</p><button className="primary-action" type="button" onClick={onBack}>Discover validators <ArrowRight size={16} /></button></div>
         ) : (
           <div className="position-list">
             {positions.map((position, index) => {
@@ -245,8 +246,8 @@ export function PositionsPanel({
                 <article className="position-card" key={position.poolId}>
                   <header><span>{(index + 1).toString().padStart(2, '0')}</span><div><h3>{position.poolId}</h3><p>Standard NEAR staking pool</p></div><div className="position-statuses">{staked > 0n && <em className="earning">Earning</em>}{unstaked > 0n && <em className={position.canWithdraw ? 'ready' : 'cooling'}>{position.canWithdraw ? 'Ready' : 'Cooling down'}</em>}</div></header>
                   <div className="position-balances">
-                    <div><span>Staked</span><strong>{displayNear(staked, 6)} Ⓝ</strong></div>
-                    <div><span>Unstaked</span><strong>{displayNear(unstaked, 6)} Ⓝ</strong></div>
+                    <div><span>Staked</span><strong>{displayNear(staked, 6)}<NearSymbol /></strong></div>
+                    <div><span>Unstaked</span><strong>{displayNear(unstaked, 6)}<NearSymbol /></strong></div>
                     <div><span>Withdrawal</span><strong>{unstaked === 0n ? '—' : position.canWithdraw ? 'Available now' : 'After 4 epochs'}</strong></div>
                     <div><span>Est. net APY</span><strong>{netApyByPoolId[position.poolId] === undefined ? '—' : `${netApyByPoolId[position.poolId].toFixed(2)}%`}</strong>
                       {(apySeriesByPoolId[position.poolId]?.filter((value) => value !== undefined).length ?? 0) > 1 && (

@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { motion, useMotionValue, useTransform } from 'motion/react';
 import { BadgeCheck, Check, Heart, Info, MoveLeft, Share2, TriangleAlert, X } from 'lucide-react';
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
+import { NearSymbol } from '@/components/NearSymbol';
 import { useFeeChanges, isFeeChangeRecent } from '@/hooks/useFeeChanges';
 import { useShareProfile } from '@/hooks/useShareProfile';
 import { compactStake } from '@/lib/allocation';
@@ -96,7 +97,7 @@ export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: 
             <div><span>Performance</span><strong>{validator.uptime.toFixed(2)}%</strong></div>
             <div className="stake-stat">
               <span>Current stake</span>
-              <strong>{compactStake(validator.stakeYocto)} Ⓝ</strong>
+              <strong>{compactStake(validator.stakeYocto)}<NearSymbol /></strong>
               <div className={`network-share${validator.stakeSharePercent === undefined ? ' pending' : ''}`}>
                 {validator.stakeSharePercent === undefined ? (
                   <span>Share calculating…</span>

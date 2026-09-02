@@ -23,9 +23,11 @@ describe('StreamingNear', () => {
     expect(value.textContent).toContain('≈ 100.00004375');
   });
 
-  it('shows a static value without an APY estimate', () => {
+  it('shows a static value without an APY estimate, denominated by the NEAR mark', () => {
     render(<StreamingNear baseYocto={100n * NEAR} apyPercent={undefined} />);
-    expect(screen.getByText('100.00000000 Ⓝ')).toBeInTheDocument();
+    expect(screen.getByText('100.00000000')).toBeInTheDocument();
+    // The unit is the logo now, and it has to survive as an accessible name.
+    expect(screen.getByRole('img', { name: 'NEAR' })).toBeInTheDocument();
     expect(screen.queryByTitle(/Streaming/)).not.toBeInTheDocument();
   });
 
