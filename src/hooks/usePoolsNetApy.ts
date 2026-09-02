@@ -3,8 +3,8 @@ import { netApyPercent } from '@/lib/netApy';
 import { fetchRewardApys, getPoolMetadata } from '@/lib/validators';
 
 /**
- * Estimated net APY for arbitrary pools — the portfolio and control views deal
- * in positions the discovery feed may never have carded, so their fee and
+ * Estimated net APY for arbitrary pools — the control center deals in
+ * positions the discovery feed may never have carded, so their fee and
  * reward data is fetched here instead of riding on a ValidatorProfile.
  *
  * Fees come through the shared pool-metadata cache; rewards ride one RPC read

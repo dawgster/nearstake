@@ -54,7 +54,7 @@ export function recordBalanceSnapshot(accountId: string, totalYocto: string): Ba
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
   } catch {
-    // A full quota must not break the control room over a chart.
+    // A full quota must not break the control center over a chart.
   }
   return pruned;
 }

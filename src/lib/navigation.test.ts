@@ -36,9 +36,16 @@ describe('validator share links', () => {
 
 describe('view routing', () => {
   it('round-trips every known view', () => {
-    for (const view of ['discover', 'plan', 'portfolio', 'control'] as const) {
+    for (const view of ['discover', 'plan', 'control', 'control-positions'] as const) {
       expect(viewFromPath(pathForView(view))).toBe(view);
     }
+  });
+
+  it('lands the old /portfolio links on the tab that replaced that page', () => {
+    // "My stake" was folded into the control center; bookmarks and shared
+    // links to it must not silently drop the visitor on discovery.
+    expect(viewFromPath('/portfolio')).toBe('control-positions');
+    expect(viewFromPath('/portfolio/')).toBe('control-positions');
   });
 
   it('falls back to discover for unknown paths', () => {

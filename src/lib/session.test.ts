@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DECK_ALGORITHM_VERSION } from '@/config';
 import { clearSession, readSession, restoreDeckOrder, writeSession } from '@/lib/session';
 import type { ValidatorProfile } from '@/types';
 
@@ -38,6 +39,22 @@ describe('discovery session', () => {
     expect(readSession()).toBeUndefined();
     localStorage.setItem('nearstake:discovery-session:v1', JSON.stringify({ ...session, view: 'nowhere', version: 1, savedAt: new Date().toISOString() }));
     expect(readSession()).toBeUndefined();
+  });
+
+  it('keeps a session that names the retired portfolio view, pointing it at the tab that replaced it', () => {
+    // Rejecting the whole session over a renamed view would take the
+    // shortlist down with it.
+    localStorage.setItem('nearstake:discovery-session:v1', JSON.stringify({
+      ...session,
+      view: 'portfolio',
+      version: 1,
+      deckVersion: DECK_ALGORITHM_VERSION,
+      savedAt: new Date().toISOString(),
+    }));
+
+    const restored = readSession();
+    expect(restored?.view).toBe('control-positions');
+    expect(restored?.likedIds).toEqual(session.likedIds);
   });
 
   it('clears on demand', () => {

@@ -21,14 +21,13 @@ NearStake is a playful NEAR validator discovery and direct-staking prototype. Pe
 - Exact string/`bigint` NEAR-to-yoctoNEAR conversion and deterministic residual allocation.
 - Batched wallet review for direct `deposit_and_stake` calls.
 - A dedicated Meta Pool Votes distribution mode that reads unused mpDAO voting power and existing validator positions, then plans `vote`, `rebalance`, and `unvote` calls against `mpdao-vote.near` under the `metastaking.app` validator application.
-- A wallet-aware **My stake** dashboard that discovers existing pool relationships, verifies balances directly on each pool contract, and separates currently staked, cooling-down, and withdrawable NEAR.
+- A wallet-aware **Control center** — one page, two tabs. *Overview* carries growth, realized yield, target-versus-actual drift, an action inbox, Meta Pool vote deadlines, and an activity ledger with NEAR `FINAL` reconciliation and transaction receipts. *Positions* discovers existing pool relationships, verifies balances directly on each pool contract, separates currently staked / cooling-down / withdrawable NEAR, and runs the staged unstake, withdraw and rebalance. Both tabs share one on-chain read.
 - Partial or full unstaking, one-click withdrawal of ready balances, and a resumable rebalance route from an existing pool into the saved validator mix.
-- A wallet-aware **Control room** with an activity ledger, NEAR `FINAL` reconciliation, transaction receipts, an action inbox, target-versus-actual drift, and staged rebalance amounts.
 - Diversification impact previews showing validator count, largest exposure, and effective validator count before the wallet opens.
 - Meta Pool vote-expiry monitoring and the contract's exact `refresh_vote_timestamps` flow with its required 0.01 NEAR deposit.
 - Multi-epoch validator scorecards from an indexed history service. The UI states how many epochs the index holds and does not invent windows it has not been given. Without the service configured it says so plainly and shows current-epoch figures only — see [`docs/validator-history-api.md`](docs/validator-history-api.md). Net-APY change is tracked across 7-day, 30-day and full-index windows, using each sample's indexed paid rewards once the index has them.
 - A discovery session — shortlist, deck order, position and current view — that survives a page reload and a redirect wallet round trip for twelve hours.
-- Real URLs for the four views (`/`, `/plan`, `/portfolio`, `/control`), so deep links and the browser Back button work. Every validator also has a shareable `/validator/:id` page with per-validator Open Graph tags and a generated OG card image, an instant-stake panel in place of swipe decisions, and fire-and-forget view/stake analytics for the owner.
+- Real URLs for every view (`/`, `/plan`, `/control`, `/control/positions`; the retired `/portfolio` still resolves to the Positions tab), so deep links and the browser Back button work. Every validator also has a shareable `/validator/:id` page with per-validator Open Graph tags and a generated OG card image, an instant-stake panel in place of swipe decisions, and fire-and-forget view/stake analytics for the owner.
 - Validator owner studio with on-chain owner lookup, NEP-413 profile signing, NEAR Kit signature/key verification, and a gallery of up to six photos or videos — uploaded files or pasted HTTPS URLs. A configurable profile-service boundary supplies durable one-time nonces, publication, and upload storage; without it, uploads live in IndexedDB next to the browser-local profile. The studio also shows the owner how their shared profile is doing (link views, instant stakes).
 - Responsive desktop and mobile layouts.
 
@@ -54,7 +53,7 @@ Railway builds the root `Dockerfile`: Node 22 for `npm run build`, then a small 
 
 Two things the config exists to get right:
 
-- **SPA fallback.** `/plan`, `/portfolio` and `/control` are client-side routes with no file behind them, so the server falls back to `index.html`. Without it a refresh or a shared deep link 404s. `/assets/` is deliberately excluded from that fallback — a missing hashed file must 404 rather than return an HTML body under a `.js` URL, cached for a year.
+- **SPA fallback.** `/plan`, `/control` and `/control/positions` are client-side routes with no file behind them, so the server falls back to `index.html`. Without it a refresh or a shared deep link 404s. `/assets/` is deliberately excluded from that fallback — a missing hashed file must 404 rather than return an HTML body under a `.js` URL, cached for a year.
 - **Build-time env.** Vite inlines `VITE_*` at build time, not runtime. Set `VITE_PROFILE_API_BASE_URL` and `VITE_VALIDATOR_HISTORY_API_BASE_URL` as Railway *variables before the build*, or the image ships with them empty and the app runs in local-profile mode with no history service. Changing them requires a rebuild, not a restart.
 
 ```bash
