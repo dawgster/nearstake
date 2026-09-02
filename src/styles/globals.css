@@ -554,9 +554,9 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .media-kind { display: flex; }
 .media-kind button { min-height: 44px; border: 1px solid var(--line); border-right: 0; background: transparent; min-width: 73px; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; cursor: pointer; }
 .media-kind button.active { color: #fff; background: var(--cobalt); }
-.media-upload { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 0 11px; margin-left: auto; border: 1px dashed var(--ink); background: var(--paper); font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; white-space: nowrap; }
-.media-upload:hover { background: var(--meta-lime); }
-.media-upload.busy { cursor: progress; border-style: solid; }
+.studio-form .media-upload { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 0 11px; margin: 0 0 0 auto; border: 1px dashed var(--ink); background: var(--paper); font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; white-space: nowrap; }
+.studio-form .media-upload:hover { background: var(--meta-lime); }
+.studio-form .media-upload.busy { cursor: progress; border-style: solid; }
 .remove-media { border: 1px solid var(--line); border-left: 0; background: transparent; display: grid; place-items: center; color: var(--muted); cursor: pointer; }
 .media-previews { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 17px; }
 .media-preview { height: 86px; background: var(--ink); overflow: hidden; }
@@ -824,7 +824,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .studio-form { padding: 27px 20px; }
   .two-fields { grid-template-columns: 1fr; gap: 0; }
   .media-field { grid-template-columns: 1fr; }
-  .media-kind button { height: 36px; border-bottom: 0; }
+  .media-kind button { border-bottom: 0; }
   .remove-media { border: 1px solid var(--line); border-top: 0; height: 32px; }
   .media-previews { grid-template-columns: repeat(2, 1fr); }
   .success-card { padding: 35px 20px; }
