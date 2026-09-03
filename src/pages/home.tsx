@@ -447,10 +447,17 @@ const Home = () => {
               </span>
             )}
             <div className="progress-track"><span style={{ transform: `scaleX(${Math.min(1, likedIds.length / SHORTLIST_TARGET)})` }} /></div>
-            {/* This is the block the epoch started at, not an epoch id — NEAR
-                epoch ids are base58 hashes. Labelling a block height "epoch"
-                invited the reader to compare it with numbers it is not. */}
-            {feed && <small>epoch from block {feed.epochStartHeight.toLocaleString()}</small>}
+            {/* A block height, not an epoch id — NEAR epoch ids are base58
+                hashes, so labelling this "epoch" invited a comparison it does
+                not support. "epoch from block N" said it precisely and was two
+                characters too long: it wrapped, and took the whole status row
+                to two lines with it. The word that carries the correction is
+                "block"; the rest belongs in the tooltip. */}
+            {feed && (
+              <small title={`Block height the current epoch started at (${feed.epochStartHeight.toLocaleString()})`}>
+                block {feed.epochStartHeight.toLocaleString()}
+              </small>
+            )}
           </div>
 
           {!feed && !loadingError && (
