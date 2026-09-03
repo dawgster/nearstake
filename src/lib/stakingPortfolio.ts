@@ -1,4 +1,8 @@
+import { Effect, Result } from 'effect';
 import { FASTNEAR_API } from '@/config';
+
+/** Pool discovery is one REST call; past this it is not going to arrive. */
+const DISCOVERY_TIMEOUT_MS = 8_000;
 import { parseNearToYocto } from '@/lib/allocation';
 import { readOnlyNear } from '@/lib/validators';
 
@@ -83,37 +87,50 @@ export async function readStakingPoolAccount(poolId: string, accountId: string):
   return validatePoolAccount(poolId, accountId, account);
 }
 
-async function discoverPoolRows(accountId: string) {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 8_000);
-  try {
-    const response = await fetch(`${FASTNEAR_API}/v1/account/${encodeURIComponent(accountId)}/staking`, { signal: controller.signal });
-    if (!response.ok) throw new Error(`FastNEAR returned HTTP ${response.status}.`);
-    const payload = await response.json() as FastNearStakingResponse;
-    if (payload.account_id !== accountId || !Array.isArray(payload.pools)) throw new Error('FastNEAR returned an invalid staking relationship list.');
-    return payload.pools.filter((row) => row && isAccountId(row.pool_id)).slice(0, 200);
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
+/**
+ * Effect.timeout replaces an AbortController plus a manual clearTimeout in a
+ * finally. Effect cancels the fiber on timeout, so the fetch is abandoned the
+ * same way, without a timer handle to leak if an early return is ever added.
+ */
+function discoverPoolRows(accountId: string): Promise<FastNearPoolRow[]> {
+  return Effect.runPromise(
+    Effect.tryPromise({
+      try: (signal) => fetch(`${FASTNEAR_API}/v1/account/${encodeURIComponent(accountId)}/staking`, { signal }),
+      catch: (error) => (error instanceof Error ? error : new Error('FastNEAR staking lookup failed.')),
+    }).pipe(
+      Effect.flatMap((response) => (response.ok
+        ? Effect.promise(() => response.json() as Promise<FastNearStakingResponse>)
+        : Effect.fail(new Error(`FastNEAR returned HTTP ${response.status}.`)))),
+      Effect.flatMap((payload) => (payload.account_id === accountId && Array.isArray(payload.pools)
+        ? Effect.succeed(payload.pools.filter((row) => row && isAccountId(row.pool_id)).slice(0, 200))
+        : Effect.fail(new Error('FastNEAR returned an invalid staking relationship list.')))),
+      Effect.timeout(DISCOVERY_TIMEOUT_MS),
+    ),
+  );
 }
 
+/**
+ * Bounded-concurrency map that settles every item independently. Was a
+ * hand-rolled worker pool over a shared cursor; Effect.forEach with a
+ * concurrency bound and a per-item Effect.result expresses the same thing and
+ * cannot drift. The PromiseSettledResult shape is kept so callers, which count
+ * rejections to build their warning text, do not have to change.
+ */
 async function mapWithConcurrency<T, R>(items: T[], concurrency: number, mapper: (item: T) => Promise<R>) {
-  const results: Array<PromiseSettledResult<R>> = new Array(items.length);
-  let nextIndex = 0;
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (nextIndex < items.length) {
-      const index = nextIndex;
-      nextIndex += 1;
-      try {
-        results[index] = { status: 'fulfilled', value: await mapper(items[index]) };
-      } catch (reason) {
-        results[index] = { status: 'rejected', reason };
-      }
-    }
-  });
-  await Promise.all(workers);
-  return results;
+  const settled = await Effect.runPromise(
+    Effect.forEach(
+      items,
+      (item) => Effect.result(Effect.tryPromise({ try: () => mapper(item), catch: (reason) => reason })),
+      { concurrency },
+    ),
+  );
+  return settled.map((result): PromiseSettledResult<R> => (
+    Result.isSuccess(result)
+      ? { status: 'fulfilled', value: Result.getOrThrow(result) }
+      : { status: 'rejected', reason: Result.getFailure(result) }
+  ));
 }
+
 
 export async function fetchStakingPortfolio(accountId: string, extraPoolIds: string[] = []): Promise<StakingPortfolio> {
   if (!isAccountId(accountId)) throw new Error('Invalid connected NEAR account ID.');
