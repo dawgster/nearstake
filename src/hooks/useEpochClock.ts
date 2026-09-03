@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { BLOCKS_PER_EPOCH } from '@/config';
+import { BLOCKS_PER_EPOCH, MAINNET_RPC_URL } from '@/config';
 import { measureCurrentEpochsPerYear } from '@/lib/validators';
 
-const RPC_URL = 'https://rpc.mainnet.near.org';
+const RPC_URL = MAINNET_RPC_URL;
 const POLL_MS = 30_000;
 
 export interface EpochClock {
