@@ -1,4 +1,3 @@
-import { Effect, Result } from 'effect';
 import { readOnlyNear } from '@/lib/validators';
 
 const OPERATION_STORAGE_KEY = 'nearstake:operations:v2';
@@ -239,36 +238,38 @@ export function subscribeOperations(listener: () => void) {
 export const RECEIPT_RESOLVABLE_MS = 3 * 24 * 60 * 60 * 1000;
 /** Even inside the window the call can hang; nothing here is worth blocking on. */
 export const STATUS_CHECK_TIMEOUT_MS = 8_000;
-/** One wallet operation rarely carries more than a handful of receipts. */
-const RECEIPT_CONCURRENCY = 8;
-const OPERATION_CONCURRENCY = 4;
 
 const UNRESOLVABLE_ERROR = 'This transaction is older than the window NEAR keeps status for, so its outcome can no longer be confirmed. Check your account history.';
 
-/**
- * Reconciliation is written in Effect rather than hand-rolled promises, because
- * every bug this path has had was a missing async guarantee rather than a
- * mistake in the logic: a status call awaited with no bound, and a Promise.all
- * that let one unanswerable receipt abandon the rest. `Effect.timeout` and a
- * per-item `Effect.result` make both of those unrepresentable instead of
- * remembered.
- *
- * The boundary stays promise-shaped. React, the wallet layer and near-kit are
- * all promise-based, so the Effect lives inside these two functions and is run
- * at the edge — no caller changes, and nothing else has to learn a second idiom.
- */
-function reconcileReceipt(receipt: OperationReceipt, signerId: string, checkedAt: string, unresolvable: boolean) {
-  if (!receipt.hash || receipt.status === 'finalized' || receipt.status === 'failed') return Effect.succeed(receipt);
-  if (unresolvable) {
-    return Effect.succeed<OperationReceipt>({ ...receipt, status: 'unknown', error: UNRESOLVABLE_ERROR, lastCheckedAt: checkedAt });
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Timed out asking NEAR for transaction status.')), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
-  const hash = receipt.hash;
-  return Effect.tryPromise({
-    try: () => readOnlyNear.getTransactionStatus(hash, signerId, 'FINAL'),
-    catch: (error) => (error instanceof Error ? error : new Error('Could not verify transaction finality.')),
-  }).pipe(
-    Effect.timeout(STATUS_CHECK_TIMEOUT_MS),
-    Effect.map((outcome): OperationReceipt => {
+}
+
+export async function reconcileOperation(operation: OperationRecord, now = Date.now()) {
+  if (!operation.receipts.some((receipt) => receipt.hash && receipt.status !== 'finalized' && receipt.status !== 'failed')) return operation;
+  const checkedAt = new Date(now).toISOString();
+  const submittedAt = new Date(operation.createdAt).getTime();
+  const unresolvable = Number.isFinite(submittedAt) && now - submittedAt > RECEIPT_RESOLVABLE_MS;
+  const receipts = await Promise.all(operation.receipts.map(async (receipt): Promise<OperationReceipt> => {
+    if (!receipt.hash || receipt.status === 'finalized' || receipt.status === 'failed') return receipt;
+    if (unresolvable) {
+      return { ...receipt, status: 'unknown', error: UNRESOLVABLE_ERROR, lastCheckedAt: checkedAt };
+    }
+    try {
+      const outcome = await withTimeout(
+        readOnlyNear.getTransactionStatus(receipt.hash, operation.signerId, 'FINAL'),
+        STATUS_CHECK_TIMEOUT_MS,
+      );
       const classification = classifyFinalOutcome(outcome);
       return {
         ...receipt,
@@ -277,61 +278,27 @@ function reconcileReceipt(receipt: OperationReceipt, signerId: string, checkedAt
         lastCheckedAt: checkedAt,
         finalizedAt: classification.status === 'finalized' ? checkedAt : receipt.finalizedAt,
       };
-    }),
-    // A failed check is information about the check, not about the transaction.
-    // Only an error the chain is explicit about downgrades the receipt itself.
-    Effect.catch((error): Effect.Effect<OperationReceipt> => {
-      const message = error instanceof Error ? error.message : 'Timed out asking NEAR for transaction status.';
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not verify transaction finality.';
       const definitivelyFailed = /invalid transaction|execution.*fail|invalidtxerror/i.test(message);
-      return Effect.succeed({ ...receipt, status: definitivelyFailed ? 'failed' : receipt.status, error: message, lastCheckedAt: checkedAt });
-    }),
-  );
+      return { ...receipt, status: definitivelyFailed ? 'failed' : receipt.status, error: message, lastCheckedAt: checkedAt };
+    }
+  }));
+  const next: OperationRecord = {
+    ...operation,
+    receipts,
+    status: operationStatusFromReceipts(receipts, operation.status),
+    updatedAt: checkedAt,
+  };
+  upsertOperation(next);
+  return next;
 }
 
-export function reconcileOperation(operation: OperationRecord, now = Date.now()): Promise<OperationRecord> {
-  if (!operation.receipts.some((receipt) => receipt.hash && receipt.status !== 'finalized' && receipt.status !== 'failed')) {
-    return Promise.resolve(operation);
-  }
-  const checkedAt = new Date(now).toISOString();
-  const submittedAt = new Date(operation.createdAt).getTime();
-  const unresolvable = Number.isFinite(submittedAt) && now - submittedAt > RECEIPT_RESOLVABLE_MS;
-
-  return Effect.runPromise(
-    Effect.forEach(
-      operation.receipts,
-      (receipt) => reconcileReceipt(receipt, operation.signerId, checkedAt, unresolvable),
-      { concurrency: RECEIPT_CONCURRENCY },
-    ).pipe(
-      Effect.map((receipts) => {
-        const next: OperationRecord = {
-          ...operation,
-          receipts,
-          status: operationStatusFromReceipts(receipts, operation.status),
-          updatedAt: checkedAt,
-        };
-        upsertOperation(next);
-        return next;
-      }),
-    ),
-  );
-}
-
-export function reconcileOperations(signerId: string): Promise<OperationRecord[]> {
+export async function reconcileOperations(signerId: string) {
   const operations = listOperations(signerId);
-  // Effect.result per operation, so one that cannot be settled is dropped from
-  // the output rather than rejecting the whole batch — the failure mode that
-  // left a funded account reading "0 pools".
-  return Effect.runPromise(
-    Effect.forEach(
-      operations,
-      (operation) => Effect.result(Effect.promise(() => reconcileOperation(operation))),
-      { concurrency: OPERATION_CONCURRENCY },
-    ).pipe(
-      Effect.map((results) => results.flatMap((result) => {
-        const settled = Result.getOrUndefined(result);
-        return settled ? [settled] : [];
-      })),
-    ),
-  );
+  // allSettled, not all: one receipt the chain will not answer for must not
+  // abandon the reconciliation of every other operation.
+  const results = await Promise.allSettled(operations.map((operation) => reconcileOperation(operation)));
+  return results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
 }
 

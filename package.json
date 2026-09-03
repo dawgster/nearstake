@@ -18,7 +18,6 @@
   },
   "dependencies": {
     "@hot-labs/near-connect": "^0.11.4",
-    "effect": "4.0.0-rc.112",
     "lucide-react": "^1.25.0",
     "motion": "^12.42.2",
     "near-connect-hooks": "^1.0.2",
