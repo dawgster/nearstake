@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Variants } from 'motion/react';
-import { ArrowRight, BadgeCheck, Gauge, Heart, LoaderCircle, RotateCcw, ShieldCheck, ShieldHalf, Shuffle, Sparkles, X } from 'lucide-react';
+import { ArrowRight, BadgeCheck, CircleAlert, Gauge, Heart, LoaderCircle, RotateCcw, ShieldCheck, ShieldHalf, Shuffle, Sparkles, X } from 'lucide-react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
 import { MAX_USEFUL_FEE_PERCENT, SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
-import { pathForView, mixIdFromPath, mixPath, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
+import { isKnownPath, pathForView, mixIdFromPath, mixPath, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
 import { recordProfileEvent } from '@/lib/profileAnalytics';
 import { resolveProfileMedia } from '@/lib/profileRepository';
 import { formatEta, useEpochClock } from '@/hooks/useEpochClock';
@@ -58,6 +58,13 @@ const Home = () => {
   const [sharedProfileOpen, setSharedProfileOpen] = useState(() => Boolean(selectedProfile));
   const [sharedValidators, setSharedValidators] = useState<Record<string, ValidatorProfile>>({});
   const [announcement, setAnnouncement] = useState('');
+  // An unrecognised path is rewritten to "/" and the deck appears as if nothing
+  // happened, so a typo or a link to a route that no longer exists looked
+  // exactly like a normal visit. Captured once at boot, before the URL is
+  // rewritten, and dismissable.
+  const [missedPath, setMissedPath] = useState(() => (
+    typeof window === 'undefined' || isKnownPath(window.location.pathname) ? '' : window.location.pathname
+  ));
 
   const closeStudio = useCallback(() => setStudioOpen(false), []);
   const closeProfile = useCallback(() => {
@@ -385,6 +392,16 @@ const Home = () => {
       {topBar}
 
       <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
+
+      {missedPath && (
+        <div className="route-miss" role="status">
+          <CircleAlert size={15} />
+          <p>There’s nothing at <code>{missedPath}</code>. Here’s the deck instead.</p>
+          <button type="button" onClick={() => setMissedPath('')} aria-label="Dismiss">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       <main className="discover-layout">
         <section className="intro-column">

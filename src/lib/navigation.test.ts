@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pathForView, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
+import { isKnownPath, pathForView, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
 
 describe('validator share links', () => {
   it('builds and parses /validator/:id paths', () => {
@@ -50,5 +50,27 @@ describe('view routing', () => {
 
   it('falls back to discover for unknown paths', () => {
     expect(viewFromPath('/nope')).toBe('discover');
+  });
+});
+
+describe('isKnownPath', () => {
+  it('recognises every route the app actually serves', () => {
+    for (const path of ['/', '/plan', '/control', '/control/positions', '/portfolio', '/validator/aurora.pool.near', '/mix/abcd1234']) {
+      expect(isKnownPath(path)).toBe(true);
+    }
+  });
+
+  it('recognises trailing slashes as the same route', () => {
+    expect(isKnownPath('/plan/')).toBe(true);
+    expect(isKnownPath('/control/positions/')).toBe(true);
+  });
+
+  it('rejects paths the app has no route for', () => {
+    // viewFromPath answers "discover" for all of these, which is the right
+    // landing behaviour but makes a typo look like an ordinary visit.
+    for (const path of ['/studio', '/nonexistent-page', '/control/nope', '/mix/not-hex']) {
+      expect(isKnownPath(path)).toBe(false);
+      expect(viewFromPath(path)).toBe('discover');
+    }
   });
 });

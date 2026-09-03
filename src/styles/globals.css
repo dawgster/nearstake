@@ -895,3 +895,13 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Shown once when a link pointed at a route this app does not have. The path
+   is rewritten to "/" either way; this is the only thing that distinguishes a
+   typo from an ordinary visit. */
+.route-miss { display: flex; align-items: center; gap: 9px; margin: 0; padding: 9px 16px; border-bottom: 1px solid var(--line); background: var(--warning-soft); color: var(--warning-ink); }
+.route-miss svg { flex: none; color: var(--warning-ink); }
+.route-miss p { margin: 0; flex: 1; font-size: 12px; color: var(--warning-ink); }
+.route-miss code { font-family: var(--mono); font-size: 11px; }
+.route-miss button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+.route-miss button:hover { color: var(--ink); border-color: var(--ink); }
