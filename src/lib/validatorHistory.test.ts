@@ -65,7 +65,7 @@ describe('trendFromSamples', () => {
     ]);
     expect(trend.netApyWindows.map((entry) => entry.label)).toEqual(['7-day', '30-day', 'All indexed']);
 
-    const base = 4.6;
+    const base = 5.25;
     const apy = (feePercent: number) => base * (1 - feePercent / 100);
     // The 7-day window opens on Jan 2, so its baseline is Jan 2's sample.
     expect(trend.netApyWindows[0].change).toBeCloseTo(apy(5) * .99 - apy(8) * .99);

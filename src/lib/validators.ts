@@ -2,7 +2,7 @@ import { Near } from 'near-kit';
 import { withTimeout } from '@/lib/http';
 import { BLOCKS_PER_EPOCH, CREATOR_POOL_ID, FALLBACK_EPOCH_SECONDS } from '@/config';
 import { profileCopyFor } from '@/data/profileCopy';
-import { rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
+import { grossApyPercent } from '@/lib/netApy';
 import { stakeSharePercent, totalStake, validatorsToReachStakeShare } from '@/lib/stakeStats';
 import { loadPublishedProfiles } from '@/lib/profileRepository';
 import type { SavedValidatorProfile, StakeBand, ValidatorFeed, ValidatorProfile } from '@/types';
@@ -27,7 +27,7 @@ interface ValidatorsResponse {
 }
 
 interface BlockResponse {
-  header: { height: number; timestamp: string };
+  header: { height: number; timestamp: string; total_supply: string };
 }
 
 interface FeeFraction {
@@ -56,6 +56,39 @@ const ESTABLISHED_STAKE_CUT_PERCENT = 50n;
 const MID_SIZED_STAKE_CUT_PERCENT = 80n;
 
 const readOnlyNear = new Near({ network: 'mainnet' });
+
+
+/**
+ * Builds a `(accountId, stake) -> gross APY` lookup for one validator-set read.
+ *
+ * Total supply and the network's total reward are the same for every validator
+ * in an epoch, so they are fetched and summed once here rather than per card.
+ * Returns a function answering undefined for everything when the chain did not
+ * expose rewards or the supply read failed — the callers already treat an
+ * absent gross as "fall back to the network rate".
+ */
+async function makeGrossApyLookup(
+  rewardByAccountId: Map<string, string> | undefined,
+): Promise<(accountId: string, stakeYocto: string) => number | undefined> {
+  if (!rewardByAccountId || rewardByAccountId.size === 0) return () => undefined;
+  let totalSupplyYocto: bigint;
+  try {
+    const head = await readOnlyNear.rpc.call<BlockResponse>('block', { finality: 'final' });
+    totalSupplyYocto = BigInt(head.header.total_supply);
+  } catch {
+    return () => undefined;
+  }
+  let totalRewardYocto = 0n;
+  for (const paid of rewardByAccountId.values()) {
+    if (/^\d+$/.test(paid)) totalRewardYocto += BigInt(paid);
+  }
+  return (accountId, stakeYocto) => grossApyPercent({
+    rewardYocto: rewardByAccountId.get(accountId),
+    stakeYocto,
+    totalRewardYocto,
+    totalSupplyYocto,
+  });
+}
 
 // One epoch-duration measurement per epoch, shared by every profile built in
 // that epoch. Block time drifts, so the measured figure — not an assumed 12h
@@ -100,14 +133,38 @@ export async function fetchRewardApys(): Promise<Map<string, number>> {
   if (rewardApysByEpoch) return rewardApysByEpoch.apys;
   const response = await readOnlyNear.rpc.call<ValidatorsResponse>('validators', [null]);
   const rewards = response.validator_reward_paid_prev_epoch;
-  const epochsPerYear = rewards ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
   const apys = new Map<string, number>();
-  if (rewards && epochsPerYear !== undefined) {
-    for (const validator of response.current_validators) {
-      const apy = annualizeRewardApy(rewards[validator.account_id], validator.stake, epochsPerYear);
-      if (apy !== undefined) apys.set(validator.account_id, apy);
+
+  if (rewards) {
+    // Total supply comes from a block header rather than being tracked here.
+    // It is the denominator of the protocol's issuance rate, so it has to be
+    // the live figure — supply grows every epoch.
+    let totalSupplyYocto: bigint | undefined;
+    try {
+      const head = await readOnlyNear.rpc.call<BlockResponse>('block', { finality: 'final' });
+      totalSupplyYocto = BigInt(head.header.total_supply);
+    } catch {
+      totalSupplyYocto = undefined;
+    }
+
+    const totalRewardYocto = Object.values(rewards).reduce(
+      (sum, paid) => (/^\d+$/.test(paid) ? sum + BigInt(paid) : sum),
+      0n,
+    );
+
+    if (totalSupplyYocto !== undefined) {
+      for (const validator of response.current_validators) {
+        const apy = grossApyPercent({
+          rewardYocto: rewards[validator.account_id],
+          stakeYocto: validator.stake,
+          totalRewardYocto,
+          totalSupplyYocto,
+        });
+        if (apy !== undefined) apys.set(validator.account_id, apy);
+      }
     }
   }
+
   rewardApysByEpoch = { epochStartHeight: response.epoch_start_height, apys };
   return apys;
 }
@@ -314,7 +371,7 @@ function toProfile(
     rank,
     uptime: performancePercent(validator),
     feePercent: metadata?.feePercent,
-    rewardApyPercent: rewardApy,
+    grossApyPercent: rewardApy,
     blocksProduced: validator.num_produced_blocks,
     blocksExpected: validator.num_expected_blocks,
     chunksProduced: validator.num_produced_chunks,
@@ -383,12 +440,11 @@ export async function fetchValidatorFeed(): Promise<ValidatorFeed> {
   }
 
   const { allRanked, rankByAccountId, networkTotal, capture33Count, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response, live);
-  // Measured once per epoch and reused for every card's reward-based APY.
-  const epochsPerYear = live && rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
-  const rewardApyFor = (accountId: string) => annualizeRewardApy(
-    rewardByAccountId?.get(accountId),
+  // Derived once per epoch and reused for every card.
+  const grossApyFor = await makeGrossApyLookup(live ? rewardByAccountId : undefined);
+  const rewardApyFor = (accountId: string) => grossApyFor(
+    accountId,
     allRanked.find((validator) => validator.account_id === accountId)?.stake ?? '0',
-    epochsPerYear,
   );
   let savedProfiles: Record<string, SavedValidatorProfile> = {};
   try {
@@ -458,7 +514,7 @@ export async function fetchSharedValidators(accountIds: string[]): Promise<Recor
     return {};
   }
   const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response, true);
-  const epochsPerYear = rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
+  const grossApyFor = await makeGrossApyLookup(rewardByAccountId);
   let savedProfiles: Record<string, SavedValidatorProfile> = {};
   try {
     savedProfiles = await loadPublishedProfiles();
@@ -486,7 +542,7 @@ export async function fetchSharedValidators(accountIds: string[]): Promise<Recor
       networkTotal,
       metadata,
       savedProfiles[accountId],
-      annualizeRewardApy(rewardByAccountId?.get(accountId), target.stake, epochsPerYear),
+      grossApyFor(accountId, target.stake),
     );
   }
   return result;
@@ -513,7 +569,7 @@ export async function fetchSharedValidator(accountId: string): Promise<Validator
     return undefined;
   }
   const { allRanked, rankByAccountId, networkTotal, healthyPools, eligibleTotal, rewardByAccountId } = indexValidatorSet(response, true);
-  const epochsPerYear = rewardByAccountId ? await measureEpochsPerYear(response.epoch_start_height) : undefined;
+  const grossApyFor = await makeGrossApyLookup(rewardByAccountId);
   const target = allRanked.find((validator) => validator.account_id === accountId);
   if (!target || target.is_slashed || !isPool(accountId)) return undefined;
 
@@ -541,7 +597,7 @@ export async function fetchSharedValidator(accountId: string): Promise<Validator
     networkTotal,
     metadata,
     savedProfiles[accountId],
-    annualizeRewardApy(rewardByAccountId?.get(accountId), target.stake, epochsPerYear),
+    grossApyFor(accountId, target.stake),
   );
 }
 

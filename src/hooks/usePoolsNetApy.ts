@@ -47,7 +47,7 @@ export function usePoolsNetApy(poolIds: string[]) {
         } catch {
           return;
         }
-        const apy = netApyPercent({ feePercent, performancePercent: 100, rewardApyPercent: rewardApys.get(poolId) });
+        const apy = netApyPercent({ feePercent, performancePercent: 100, grossApyPercent: rewardApys.get(poolId) });
         if (apy !== undefined) next[poolId] = apy;
       }));
       if (!cancelled) setApyByPoolId((current) => ({ ...current, ...next }));

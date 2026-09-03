@@ -21,7 +21,7 @@ export interface ValidatorProfile {
    * validator for the previous epoch, when the RPC exposes them. The estimated
    * net APY is derived from this instead of the network-average fallback.
    */
-  rewardApyPercent?: number;
+  grossApyPercent?: number;
   blocksProduced: number;
   blocksExpected: number;
   chunksProduced: number;

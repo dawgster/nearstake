@@ -61,12 +61,48 @@ export const FASTNEAR_API = 'https://api.fastnear.com';
  */
 export const MAINNET_RPC_URL = 'https://free.rpc.fastnear.com';
 /**
- * Fallback gross staking yield used when neither the RPC exposes per-validator
- * rewards nor the epoch duration could be measured (roughly 4.5-5.5% in 2026).
- * The primary source is the `validator_reward_paid_prev_epoch` field on the
- * validators RPC annualized with a measured epochs-per-year figure.
+ * NEAR's maximum annual issuance, as a percentage of total supply. A protocol
+ * parameter, not an observation:
+ *
+ *   EXPERIMENTAL_protocol_config -> max_inflation_rate: [1, 40]   = 2.5%
+ *                                  protocol_reward_rate: [0, 1]   = 0%
+ *
+ * The second line matters as much as the first: the protocol treasury's cut is
+ * currently zero, so stakers receive the whole 2.5% rather than the 90% share
+ * that older write-ups describe. Both are governance parameters that change on
+ * the order of years, which is why this is a constant rather than a live read
+ * of an EXPERIMENTAL_ endpoint on the critical path of every page.
+ *
+ * Re-check with:
+ *   curl -s -X POST https://free.rpc.fastnear.com/ -H 'content-type: application/json' \
+ *     -d '{"jsonrpc":"2.0","id":"x","method":"EXPERIMENTAL_protocol_config","params":{"finality":"final"}}' \
+ *     | grep -o '"max_inflation_rate":\[[0-9,]*\]'
+ *
+ * Measured against the chain when this landed: the network minted 99.1% of the
+ * cap over the sampled epoch, so treating issuance as the full 2.5% overstates
+ * a validator's yield by about 1%. The previous method was out by ~9.5% in the
+ * other direction, for the reason described in `grossApyPercent`.
  */
-export const PROTOCOL_BASE_APY_PERCENT = 4.6;
+export const MAX_INFLATION_RATE_PERCENT = 2.5;
+
+/**
+ * Network-wide gross staking yield, for the last resort where neither this
+ * validator's paid reward nor the live supply/stake figures are available
+ * (demo snapshot, missing reward entry).
+ *
+ * Issuance is a share of *total supply*, but it is paid to *stakers only*, so
+ * the yield on staked NEAR is the inflation rate divided by the staked share:
+ *
+ *   2.5% / 47.6% staked  =  5.25%
+ *
+ * Measured 2026-09-03: 621,614,847 NEAR staked of 1,305,313,024 total. The
+ * staked share drifts slowly, so this is refreshed on the order of years along
+ * with the rate above.
+ *
+ * It replaced a flat 4.6%, which was ~12% low because it was a guess at the
+ * yield rather than a derivation from the issuance rate.
+ */
+export const FALLBACK_NETWORK_GROSS_APY_PERCENT = 5.25;
 
 /**
  * A protocol constant, not an observation: NEAR epochs are always 43,200
