@@ -108,7 +108,13 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
     void getBalance(signedAccountId).then((balance) => {
       setAvailableBalance(balance);
       if (amountTouched.current) return;
-      const spendable = balance > GAS_RESERVE_YOCTO ? balance - GAS_RESERVE_YOCTO : 0n;
+      // An account that cannot even cover the gas reserve has nothing to clamp
+      // to. Setting the field to 0 produced "Review & stake 0" under an error
+      // reading "That amount plus the gas reserve exceeds your available
+      // balance" — true of zero, and nonsense to read. Leave the placeholder
+      // alone and let the balance line say what is wrong.
+      if (balance <= GAS_RESERVE_YOCTO) return;
+      const spendable = balance - GAS_RESERVE_YOCTO;
       setTotalNear((current) => {
         try {
           if (parseNearToYocto(current) <= spendable) return current;
@@ -462,13 +468,19 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
   const worthlessPoolError = worthlessPools.length
     ? `${worthlessPools.map((validator) => validator.accountId).join(', ')} keep${worthlessPools.length === 1 ? 's' : ''} 100% of staking rewards, so staking there earns you nothing. Remove ${worthlessPools.length === 1 ? 'it' : 'them'} to continue.`
     : '';
+  // Below the reserve there is no amount that would work, so say that rather
+  // than describing the amount the user has not chosen.
+  const belowGasReserve = availableBalance !== undefined && availableBalance <= GAS_RESERVE_YOCTO;
+  const balanceError = belowGasReserve
+    ? `${formatYoctoNear(availableBalance, 2)} NEAR is not enough to stake: ${formatYoctoNear(GAS_RESERVE_YOCTO, 2)} NEAR is held back for gas.`
+    : tooMuch ? 'That amount plus the gas reserve exceeds your available balance.' : '';
   const activeError = mode === 'direct'
-    ? error || worthlessPoolError || (tooMuch ? 'That amount plus the gas reserve exceeds your available balance.' : directPlan.error)
+    ? error || worthlessPoolError || balanceError || directPlan.error
     : error || metaStateError || metaPlan.error;
   const metaActionCount = metaPlan.actions.length;
   const activeButtonDisabled = pending || Boolean(signedAccountId && (
     mode === 'direct'
-      ? Boolean(directPlan.error) || tooMuch || directPlan.allocations.length === 0 || worthlessPools.length > 0
+      ? Boolean(directPlan.error) || tooMuch || belowGasReserve || directPlan.allocations.length === 0 || worthlessPools.length > 0
       : metaStateLoading || Boolean(metaStateError) || Boolean(metaPlan.error) || metaActionCount === 0
   ));
 

@@ -1,17 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useNearWallet } from 'near-connect-hooks';
 import { AllocationBuilder } from '@/components/AllocationBuilder';
 import type { ValidatorProfile } from '@/types';
 
 vi.mock('near-connect-hooks', () => ({
   Actions: { functionCall: vi.fn(() => ({})) },
-  useNearWallet: () => ({
+  useNearWallet: vi.fn(() => ({
     signedAccountId: undefined,
     signIn: vi.fn(),
     getBalance: vi.fn().mockResolvedValue(0n),
     signAndSendTransactions: vi.fn(),
-  }),
+  })),
 }));
 
 vi.mock('@/lib/validators', () => ({
@@ -158,5 +159,24 @@ describe('pools that keep every reward', () => {
   it('leaves an ordinary shortlist alone', () => {
     renderBuilder();
     expect(screen.queryByText(/keeps 100% of staking rewards/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('a balance below the gas reserve', () => {
+  it('does not prefill zero, and says why staking is unavailable', async () => {
+    // Observed on production with an account holding 0.09 NEAR: the amount
+    // clamped to 0, so the button read "Review & stake 0" beneath the error
+    // "That amount plus the gas reserve exceeds your available balance" —
+    // true of zero, and nonsense to read.
+    vi.mocked(useNearWallet).mockReturnValue({
+      signedAccountId: 'delegator.near',
+      signIn: vi.fn(),
+      getBalance: vi.fn().mockResolvedValue(92_872_036_817_505_610_000_000n),
+      signAndSendTransactions: vi.fn(),
+    } as unknown as ReturnType<typeof useNearWallet>);
+    renderBuilder();
+
+    expect(await screen.findByText(/is not enough to stake/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/total to stake/i)).not.toHaveValue('0');
   });
 });
