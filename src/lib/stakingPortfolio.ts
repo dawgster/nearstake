@@ -1,4 +1,5 @@
 import { FASTNEAR_API } from '@/config';
+import { fetchJson } from '@/lib/http';
 import { parseNearToYocto } from '@/lib/allocation';
 import { readOnlyNear } from '@/lib/validators';
 
@@ -84,17 +85,14 @@ export async function readStakingPoolAccount(poolId: string, accountId: string):
 }
 
 async function discoverPoolRows(accountId: string) {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 8_000);
-  try {
-    const response = await fetch(`${FASTNEAR_API}/v1/account/${encodeURIComponent(accountId)}/staking`, { signal: controller.signal });
-    if (!response.ok) throw new Error(`FastNEAR returned HTTP ${response.status}.`);
-    const payload = await response.json() as FastNearStakingResponse;
-    if (payload.account_id !== accountId || !Array.isArray(payload.pools)) throw new Error('FastNEAR returned an invalid staking relationship list.');
-    return payload.pools.filter((row) => row && isAccountId(row.pool_id)).slice(0, 200);
-  } finally {
-    window.clearTimeout(timeoutId);
+  const payload = await fetchJson<FastNearStakingResponse>(
+    `${FASTNEAR_API}/v1/account/${encodeURIComponent(accountId)}/staking`,
+    { messageForStatus: (status) => `FastNEAR returned HTTP ${status}.` },
+  );
+  if (payload.account_id !== accountId || !Array.isArray(payload.pools)) {
+    throw new Error('FastNEAR returned an invalid staking relationship list.');
   }
+  return payload.pools.filter((row) => row && isAccountId(row.pool_id)).slice(0, 200);
 }
 
 async function mapWithConcurrency<T, R>(items: T[], concurrency: number, mapper: (item: T) => Promise<R>) {

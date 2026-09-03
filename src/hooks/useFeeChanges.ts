@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { VALIDATOR_HISTORY_API_BASE_URL } from '@/config';
+import { fetchJson } from '@/lib/http';
 
 export interface PoolFeeChange {
   poolId: string;
@@ -28,13 +29,12 @@ export function useFeeChanges(): FeeChangeFeed {
     if (!VALIDATOR_HISTORY_API_BASE_URL) return undefined;
     let cancelled = false;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6_000);
-    void fetch(`${VALIDATOR_HISTORY_API_BASE_URL}/v1/fee-changes?limit=200`, {
-      headers: { Accept: 'application/json' },
+    void fetchJson<{ changes?: PoolFeeChange[] }>(`${VALIDATOR_HISTORY_API_BASE_URL}/v1/fee-changes?limit=200`, {
+      timeoutMs: 6_000,
       signal: controller.signal,
+      init: { headers: { Accept: 'application/json' } },
     })
-      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-      .then((payload: { changes?: PoolFeeChange[] }) => {
+      .then((payload) => {
         if (cancelled || !Array.isArray(payload.changes)) return;
         const byPoolId: Record<string, PoolFeeChange> = {};
         for (const change of payload.changes) {
@@ -43,11 +43,10 @@ export function useFeeChanges(): FeeChangeFeed {
         }
         setFeed({ byPoolId, recent: payload.changes });
       })
-      .catch(() => undefined)
-      .finally(() => clearTimeout(timeoutId));
+      .catch(() => undefined);
     return () => {
       cancelled = true;
-      clearTimeout(timeoutId);
+      controller.abort();
     };
   }, []);
 

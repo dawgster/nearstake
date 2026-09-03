@@ -1,3 +1,4 @@
+import { withTimeout } from '@/lib/http';
 import { readOnlyNear } from '@/lib/validators';
 
 const OPERATION_STORAGE_KEY = 'nearstake:operations:v2';
@@ -241,20 +242,6 @@ export const STATUS_CHECK_TIMEOUT_MS = 8_000;
 
 const UNRESOLVABLE_ERROR = 'This transaction is older than the window NEAR keeps status for, so its outcome can no longer be confirmed. Check your account history.';
 
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Timed out asking NEAR for transaction status.')), ms);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-}
-
 export async function reconcileOperation(operation: OperationRecord, now = Date.now()) {
   if (!operation.receipts.some((receipt) => receipt.hash && receipt.status !== 'finalized' && receipt.status !== 'failed')) return operation;
   const checkedAt = new Date(now).toISOString();
@@ -269,6 +256,7 @@ export async function reconcileOperation(operation: OperationRecord, now = Date.
       const outcome = await withTimeout(
         readOnlyNear.getTransactionStatus(receipt.hash, operation.signerId, 'FINAL'),
         STATUS_CHECK_TIMEOUT_MS,
+        'Timed out asking NEAR for transaction status.',
       );
       const classification = classifyFinalOutcome(outcome);
       return {

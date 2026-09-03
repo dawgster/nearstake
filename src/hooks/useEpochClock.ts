@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BLOCKS_PER_EPOCH, MAINNET_RPC_URL } from '@/config';
+import { fetchJson } from '@/lib/http';
 import { measureCurrentEpochsPerYear } from '@/lib/validators';
 
 const RPC_URL = MAINNET_RPC_URL;
@@ -15,22 +16,20 @@ export interface EpochClock {
 }
 
 async function fetchLatestBlockHeight(): Promise<number | undefined> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
+  // The clock is decoration: a failed poll leaves the last good reading on
+  // screen and the next tick tries again, so every error collapses to undefined.
   try {
-    const response = await fetch(RPC_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 'nearstake-epoch', method: 'status', params: [] }),
-      signal: controller.signal,
+    const json = await fetchJson<{ result?: { sync_info?: { latest_block_height?: unknown } } }>(RPC_URL, {
+      init: {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 'nearstake-epoch', method: 'status', params: [] }),
+      },
     });
-    const json = await response.json();
     const height = json?.result?.sync_info?.latest_block_height;
     return typeof height === 'number' ? height : undefined;
   } catch {
     return undefined;
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 
