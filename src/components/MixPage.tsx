@@ -67,7 +67,7 @@ export function MixPage({ mixId, onImport, onBack }: MixPageProps) {
       series[poolId] = (historyByPoolId[poolId] ?? []).map((sample) => netApyPercent({
         feePercent: sample.feePercent,
         performancePercent: sample.performancePercent,
-        rewardApyPercent: annualizeRewardApy(sample.rewardYocto, sample.stakeYocto, epochsPerYear),
+        grossApyPercent: annualizeRewardApy(sample.rewardYocto, sample.stakeYocto, epochsPerYear),
       }));
     }
     return series;
@@ -84,7 +84,7 @@ export function MixPage({ mixId, onImport, onBack }: MixPageProps) {
       const apy = netApyPercent({
         feePercent: latest.feePercent,
         performancePercent: latest.performancePercent,
-        rewardApyPercent: annualizeRewardApy(latest.rewardYocto, latest.stakeYocto, epochsPerYear),
+        grossApyPercent: annualizeRewardApy(latest.rewardYocto, latest.stakeYocto, epochsPerYear),
       });
       if (apy !== undefined) {
         sum += apy * percent;

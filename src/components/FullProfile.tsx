@@ -71,14 +71,14 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
   const netApy = validator ? netApyPercent({
     feePercent: validator.feePercent,
     performancePercent: validator.uptime,
-    rewardApyPercent: validator.rewardApyPercent,
+    grossApyPercent: validator.grossApyPercent,
   }) : undefined;
 
   // One estimated net APY per indexed epoch — the sparkline's raw material.
   const netApySeries = useMemo(() => (trend?.samples ?? []).map((sample) => netApyPercent({
     feePercent: sample.feePercent,
     performancePercent: sample.performancePercent,
-    rewardApyPercent: annualizeRewardApy(sample.rewardYocto, sample.stakeYocto, epochsPerYear),
+    grossApyPercent: annualizeRewardApy(sample.rewardYocto, sample.stakeYocto, epochsPerYear),
   })), [trend, epochsPerYear]);
 
   useEffect(() => {

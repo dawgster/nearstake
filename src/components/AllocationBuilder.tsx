@@ -210,7 +210,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
       const apy = netApyPercent({
         feePercent: feeFor(validator),
         performancePercent: validator.uptime,
-        rewardApyPercent: validator.rewardApyPercent,
+        grossApyPercent: validator.grossApyPercent,
       });
       if (weight > 0 && apy !== undefined) {
         sum += weight * apy;
@@ -546,7 +546,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
                     <p className="weight-apy"><span>Est. net APY</span>{formatNetApy(netApyPercent({
                       feePercent: feeFor(validator),
                       performancePercent: validator.uptime,
-                      rewardApyPercent: validator.rewardApyPercent,
+                      grossApyPercent: validator.grossApyPercent,
                     }))}</p>
                     <input
                       aria-label={`${validator.accountId} allocation weight`}

@@ -68,7 +68,7 @@ export function PositionsPanel({
       series[poolId] = samples.map((sample) => netApyPercent({
         feePercent: sample.feePercent,
         performancePercent: sample.performancePercent,
-        rewardApyPercent: annualizeRewardApy(sample.rewardYocto, sample.stakeYocto, epochsPerYear),
+        grossApyPercent: annualizeRewardApy(sample.rewardYocto, sample.stakeYocto, epochsPerYear),
       }));
     }
     return series;
