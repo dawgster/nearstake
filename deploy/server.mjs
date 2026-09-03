@@ -24,6 +24,7 @@ const CONTENT_TYPES = {
   '.svg': 'image/svg+xml',
   '.json': 'application/json',
   '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
   '.woff2': 'font/woff2',
 };
 
@@ -35,6 +36,61 @@ const SECURITY_HEADERS = {
 
 // Account ids are lowercase hostnames; anything else is treated as no profile.
 const ACCOUNT_ID_PATTERN = /^[a-z\d_.-]{2,64}$/;
+const MAINNET_RPC_URL = 'https://free.rpc.fastnear.com';
+// An epoch is roughly 12 hours; refreshing every 10 minutes keeps the set close
+// to current without putting the unfurl path on the critical path of an RPC.
+const VALIDATOR_SET_TTL_MS = 10 * 60 * 1000;
+let validatorSet = { ids: null, fetchedAt: 0, inFlight: null };
+
+/**
+ * The set of account ids that are actually current mainnet validators.
+ *
+ * Without this, /validator/:id and /og/:id.png answered for any syntactically
+ * valid account id: `totally.fake.account.near` unfurled with a real-looking
+ * card and the copy "Meet totally.fake.account.near: live performance,
+ * estimated net APY after fees, and instant staking". A share link is the one
+ * surface people judge before they click, so it must not vouch for an account
+ * that does not stake.
+ *
+ * Failing open is deliberate. If the RPC is unreachable we return null and the
+ * caller serves the page as before — a stale allowlist must never take down
+ * every share link on the site.
+ */
+async function currentValidatorIds() {
+  const now = Date.now();
+  if (validatorSet.ids && now - validatorSet.fetchedAt < VALIDATOR_SET_TTL_MS) return validatorSet.ids;
+  if (validatorSet.inFlight) return validatorSet.inFlight;
+
+  validatorSet.inFlight = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5_000);
+    try {
+      const response = await fetch(MAINNET_RPC_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 'og', method: 'validators', params: [null] }),
+        signal: controller.signal,
+      });
+      const payload = await response.json();
+      const current = payload?.result?.current_validators;
+      if (!Array.isArray(current) || current.length === 0) return validatorSet.ids;
+      const ids = new Set(current.map((validator) => validator.account_id));
+      validatorSet = { ids, fetchedAt: Date.now(), inFlight: null };
+      return ids;
+    } catch {
+      return validatorSet.ids;
+    } finally {
+      clearTimeout(timeout);
+      validatorSet.inFlight = null;
+    }
+  })();
+  return validatorSet.inFlight;
+}
+
+async function isKnownValidator(accountId) {
+  const ids = await currentValidatorIds();
+  return ids === null || ids.has(accountId);
+}
 const VALIDATOR_PATH = /^\/validator\/([^/]+)\/?$/;
 const MIX_PATH = /^\/mix\/([a-f\d]{4,32})\/?$/;
 const OG_IMAGE_PATH = /^\/og\/([a-z\d_.-]{2,64})\.png$/;
@@ -153,6 +209,10 @@ const server = createServer(async (request, response) => {
   const ogImage = OG_IMAGE_PATH.exec(urlPath);
   if (ogImage) {
     const accountId = ogImage[1];
+    if (!await isKnownValidator(accountId)) {
+      send(response, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
+      return;
+    }
     let card = ogImageCache.get(accountId);
     if (!card) {
       card = renderValidatorCard(accountId);
@@ -169,7 +229,7 @@ const server = createServer(async (request, response) => {
   }
 
   const sharedValidator = VALIDATOR_PATH.exec(urlPath);
-  if (sharedValidator && ACCOUNT_ID_PATTERN.test(sharedValidator[1])) {
+  if (sharedValidator && ACCOUNT_ID_PATTERN.test(sharedValidator[1]) && await isKnownValidator(sharedValidator[1])) {
     try {
       const shell = await loadShell();
       send(response, 200, injectValidatorMeta(shell, sharedValidator[1], requestOrigin(request)), {
@@ -205,7 +265,16 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  // Client-side routes (/plan, /control, /control/positions) have no file behind them.
+  // Client-side routes (/plan, /control, /control/positions) have no file behind
+  // them. A path carrying a file extension is not one of those — it is asking
+  // for a file that does not exist, and answering with the app shell made
+  // /robots.txt and /sitemap.xml return HTML under a 200, which is worse than
+  // a plain 404 for anything reading them.
+  if (/\.[a-z\d]{1,8}$/i.test(urlPath)) {
+    send(response, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
+    return;
+  }
+
   try {
     const shell = await loadShell();
     send(response, 200, shell, { 'Content-Type': CONTENT_TYPES['.html'], 'Cache-Control': 'no-cache' });
