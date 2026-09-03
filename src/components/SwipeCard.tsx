@@ -57,8 +57,12 @@ export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: 
           window.setTimeout(() => { dragged.current = false; }, 0);
         }}
       >
-        <motion.div className="swipe-stamp stamp-like" style={{ opacity: likeOpacity }}>SHORTLIST</motion.div>
-        <motion.div className="swipe-stamp stamp-pass" style={{ opacity: passOpacity }}>PASS</motion.div>
+        {/* Drag affordances, not content. They are always in the DOM and only
+            fade in under the pointer, so without aria-hidden a screen reader
+            read "SHORTLIST PASS" ahead of the validator on every single card.
+            The same two decisions are already exposed as real buttons below. */}
+        <motion.div className="swipe-stamp stamp-like" aria-hidden="true" style={{ opacity: likeOpacity }}>SHORTLIST</motion.div>
+        <motion.div className="swipe-stamp stamp-pass" aria-hidden="true" style={{ opacity: passOpacity }}>PASS</motion.div>
 
         <div className="card-media" style={validator.mediaKind !== 'video' ? {
           backgroundImage: `linear-gradient(180deg, transparent 45%, rgba(12, 12, 10, .86) 100%), url(${validator.mediaUrl || validatorWorlds})`,
