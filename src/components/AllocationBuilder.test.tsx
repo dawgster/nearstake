@@ -143,3 +143,20 @@ describe('AllocationBuilder', () => {
     expect(within(comparison).getAllByText(/\d+\.\d effective validators/i)).toHaveLength(2);
   });
 });
+
+describe('pools that keep every reward', () => {
+  it('refuses to build a plan that includes a 100% fee pool', () => {
+    // Observed on mainnet during QA: svrn_bitwise.poolv1.near charges a 100%
+    // reward fee and was dealt as the second card, shortlisted, and given 34%
+    // of the stake. The only signal anywhere was a quiet "EST. NET APY 0.00%".
+    const worthless = { ...validator('greedy.pool.near'), feePercent: 100 };
+    renderBuilder({ validators: [validator('a.pool.near'), worthless] });
+
+    expect(screen.getByText(/greedy\.pool\.near keeps 100% of staking rewards/i)).toBeInTheDocument();
+  });
+
+  it('leaves an ordinary shortlist alone', () => {
+    renderBuilder();
+    expect(screen.queryByText(/keeps 100% of staking rewards/i)).not.toBeInTheDocument();
+  });
+});

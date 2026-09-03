@@ -4,7 +4,7 @@ import { ArrowRight, BadgeCheck, Gauge, Heart, LoaderCircle, RotateCcw, ShieldCh
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
-import { SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
+import { MAX_USEFUL_FEE_PERCENT, SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
 import { pathForView, mixIdFromPath, mixPath, validatorIdFromPath, validatorPath, viewFromPath } from '@/lib/navigation';
 import { recordProfileEvent } from '@/lib/profileAnalytics';
 import { resolveProfileMedia } from '@/lib/profileRepository';
@@ -203,12 +203,28 @@ const Home = () => {
     pending.forEach((target) => {
       void getPoolMetadata(target.accountId).then((metadata) => {
         if (cancelled) return;
-        setFeed((current) => current ? {
-          ...current,
-          validators: current.validators.map((validator) => (
-            validator.accountId === target.accountId ? { ...validator, ...metadata } : validator
-          )),
-        } : current);
+        setFeed((current) => {
+          if (!current) return current;
+          // A pool that keeps 100% of rewards pays its delegators nothing, so
+          // it is dropped from the deck rather than dealt as a card whose
+          // honest headline is "0.00% APY". The fee is only known once the
+          // pool's metadata resolves, which is why this cannot be part of the
+          // eligibility filter that builds the deck. Removing the card at the
+          // current index simply slides the next one into place, so it is
+          // never counted as seen or passed — the user never had to decide.
+          if (metadata.feePercent >= MAX_USEFUL_FEE_PERCENT) {
+            return {
+              ...current,
+              validators: current.validators.filter((validator) => validator.accountId !== target.accountId),
+            };
+          }
+          return {
+            ...current,
+            validators: current.validators.map((validator) => (
+              validator.accountId === target.accountId ? { ...validator, ...metadata } : validator
+            )),
+          };
+        });
       }).catch(() => undefined);
     });
     return () => { cancelled = true; };
@@ -414,7 +430,10 @@ const Home = () => {
               </span>
             )}
             <div className="progress-track"><span style={{ transform: `scaleX(${Math.min(1, likedIds.length / SHORTLIST_TARGET)})` }} /></div>
-            {feed && <small>epoch {feed.epochStartHeight.toLocaleString()}</small>}
+            {/* This is the block the epoch started at, not an epoch id — NEAR
+                epoch ids are base58 hashes. Labelling a block height "epoch"
+                invited the reader to compare it with numbers it is not. */}
+            {feed && <small>epoch from block {feed.epochStartHeight.toLocaleString()}</small>}
           </div>
 
           {!feed && !loadingError && (
@@ -542,7 +561,7 @@ function TopBar({ onOpenStudio, onOpenControl }: { onOpenStudio: () => void; onO
       <a className="brand" href="/" aria-label="NearStake home"><span className="brand-mark">N</span><span>NEAR<em>STAKE</em></span></a>
       <div className="topbar-center"><span>Sexy validators <b>NEAR</b> you</span><Sparkles size={14} /></div>
       <nav>
-        <button className="control-link" type="button" onClick={onOpenControl}><Gauge size={15} /><span>Control center</span></button>
+        <button className="control-link" type="button" aria-label="Control center" onClick={onOpenControl}><Gauge size={15} /><span>Control center</span></button>
         <button className="owner-link" type="button" onClick={onOpenStudio} aria-label="I run a validator"><BadgeCheck size={15} /><span>I run a validator</span></button>
         <WalletButton />
       </nav>

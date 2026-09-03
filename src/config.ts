@@ -32,6 +32,15 @@ export const SHORTLIST_MAX = 100;
 // domain is used rather than a `.near` account because it is the identity the
 // project demonstrably controls.
 export const PROFILE_RECIPIENT = 'nearstake.date';
+/**
+ * A staking pool's reward fee is the share it keeps. At 100% the delegator
+ * receives nothing at all, so such a pool is not a candidate for discovery no
+ * matter how it scores on uptime or decentralization — the whole proposition
+ * is "stake here and earn". Two of these were live on mainnet during QA
+ * (`svrn_bitwise.poolv1.near`, `shitzuapes-nf.pool.near`) and were being dealt,
+ * shortlisted and staked with only a quiet "0.00% APY" as the signal.
+ */
+export const MAX_USEFUL_FEE_PERCENT = 100;
 export const GAS_PER_STAKE = '50000000000000';
 export const GAS_PER_META_VOTE = '50000000000000';
 export const META_POOL_REFRESH_DEPOSIT = '10000000000000000000000';
@@ -40,6 +49,17 @@ export const GAS_RESERVE_YOCTO = 250000000000000000000000n;
 export const META_POOL_VOTE_CONTRACT = 'mpdao-vote.near';
 export const META_POOL_VALIDATOR_APP = 'metastaking.app';
 export const FASTNEAR_API = 'https://api.fastnear.com';
+/**
+ * The mainnet JSON-RPC this app talks to directly. It matches the endpoint
+ * near-kit uses for every other read, so there is one host to reason about.
+ *
+ * Explicitly NOT `rpc.mainnet.near.org`: that endpoint is deprecated and now
+ * answers essentially every request with HTTP 429 and the body "WARNING! THIS
+ * ENDPOINT IS DEPRECATED! STOP USING IT NOW!". Worse for a browser, its 429
+ * carries no `access-control-allow-origin`, so the failure arrives as an opaque
+ * CORS error rather than a status code.
+ */
+export const MAINNET_RPC_URL = 'https://free.rpc.fastnear.com';
 /**
  * Fallback gross staking yield used when neither the RPC exposes per-validator
  * rewards nor the epoch duration could be measured (roughly 4.5-5.5% in 2026).

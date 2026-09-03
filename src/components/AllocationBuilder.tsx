@@ -5,6 +5,7 @@ import {
   GAS_PER_META_VOTE,
   GAS_PER_STAKE,
   GAS_RESERVE_YOCTO,
+  MAX_USEFUL_FEE_PERCENT,
   META_POOL_VALIDATOR_APP,
   META_POOL_VOTE_CONTRACT,
 } from '@/config';
@@ -54,6 +55,11 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
   const { signedAccountId, signIn, getBalance, signAndSendTransactions } = useNearWallet();
   const [mode, setMode] = useState<DistributionMode>('direct');
   const [totalNear, setTotalNear] = useState('100');
+  // 100 is a placeholder for "some round number", not a claim about this
+  // account. Left alone it invited an account holding 0.09 NEAR to stare at a
+  // disabled button under a prefilled 100. Once the real balance lands, an
+  // untouched default is clamped to what is actually spendable.
+  const amountTouched = useRef(false);
   const [totalVotingPower, setTotalVotingPower] = useState('');
   const [weights, setWeights] = useState(() => evenWeights(validators.map((validator) => validator.accountId)));
   const [availableBalance, setAvailableBalance] = useState<bigint>();
@@ -83,12 +89,35 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
   }, [validators]);
   const feeFor = useCallback((validator: ValidatorProfile) => validator.feePercent ?? feeOverrides[validator.accountId], [feeOverrides]);
 
+  // A pool that keeps 100% of the rewards pays its delegator nothing. The deck
+  // drops these before dealing them, but one can still reach the builder
+  // through a session saved before that rule existed, a shared mix, or a direct
+  // link — so the path that actually moves money refuses them too, rather than
+  // letting "0.00% APY" sit quietly in a row and get signed.
+  const worthlessPools = useMemo(
+    () => validators.filter((validator) => (weights[validator.accountId] ?? 0) > 0
+      && (feeFor(validator) ?? 0) >= MAX_USEFUL_FEE_PERCENT),
+    [feeFor, validators, weights],
+  );
+
   useEffect(() => {
     if (!signedAccountId) {
       setAvailableBalance(undefined);
       return;
     }
-    void getBalance(signedAccountId).then(setAvailableBalance).catch(() => setAvailableBalance(undefined));
+    void getBalance(signedAccountId).then((balance) => {
+      setAvailableBalance(balance);
+      if (amountTouched.current) return;
+      const spendable = balance > GAS_RESERVE_YOCTO ? balance - GAS_RESERVE_YOCTO : 0n;
+      setTotalNear((current) => {
+        try {
+          if (parseNearToYocto(current) <= spendable) return current;
+        } catch {
+          return current;
+        }
+        return formatYoctoNear(spendable, 4);
+      });
+    }).catch(() => setAvailableBalance(undefined));
   }, [getBalance, signedAccountId]);
 
   // Read through a ref rather than a dependency: adding the creator pool changes
@@ -430,13 +459,16 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
     );
   }
 
+  const worthlessPoolError = worthlessPools.length
+    ? `${worthlessPools.map((validator) => validator.accountId).join(', ')} keep${worthlessPools.length === 1 ? 's' : ''} 100% of staking rewards, so staking there earns you nothing. Remove ${worthlessPools.length === 1 ? 'it' : 'them'} to continue.`
+    : '';
   const activeError = mode === 'direct'
-    ? error || (tooMuch ? 'That amount plus the gas reserve exceeds your available balance.' : directPlan.error)
+    ? error || worthlessPoolError || (tooMuch ? 'That amount plus the gas reserve exceeds your available balance.' : directPlan.error)
     : error || metaStateError || metaPlan.error;
   const metaActionCount = metaPlan.actions.length;
   const activeButtonDisabled = pending || Boolean(signedAccountId && (
     mode === 'direct'
-      ? Boolean(directPlan.error) || tooMuch || directPlan.allocations.length === 0
+      ? Boolean(directPlan.error) || tooMuch || directPlan.allocations.length === 0 || worthlessPools.length > 0
       : metaStateLoading || Boolean(metaStateError) || Boolean(metaPlan.error) || metaActionCount === 0
   ));
 
@@ -466,7 +498,7 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
           {mode === 'direct' ? (
             <div className="amount-card">
               <label htmlFor="stake-amount">Total to stake</label>
-              <div className="amount-input"><input id="stake-amount" inputMode="decimal" value={totalNear} onChange={(event) => setTotalNear(event.target.value)} /><span>NEAR</span></div>
+              <div className="amount-input"><input id="stake-amount" inputMode="decimal" value={totalNear} onChange={(event) => { amountTouched.current = true; setTotalNear(event.target.value); }} /><span>NEAR</span></div>
               <p>{availableBalance === undefined ? 'Connect a wallet to check your spendable balance.' : `${formatYoctoNear(availableBalance, 2)} NEAR available · 0.25 NEAR held back for gas`}</p>
             </div>
           ) : (
