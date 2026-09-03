@@ -109,9 +109,18 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
     setReconciling(true);
     try {
       expireStaleOperations(signedAccountId);
-      await reconcileOperations(signedAccountId);
-      syncLocal();
-      await loadOnChain();
+      // Deliberately concurrent, not sequential. Reconciliation asks the chain
+      // about receipts it may no longer be able to answer for — NEAR drops
+      // transaction status a few epochs on — and that request can stall. When
+      // loadOnChain() ran after it, a single unanswerable receipt stopped the
+      // portfolio from ever being fetched, and the page told a funded account
+      // it had no pools, with no error and no warning. Balances are on-chain
+      // truth and must never be gated behind bookkeeping.
+      const [reconciled] = await Promise.allSettled([
+        reconcileOperations(signedAccountId),
+        loadOnChain(),
+      ]);
+      if (reconciled.status === 'fulfilled') syncLocal();
     } finally {
       setReconciling(false);
     }
@@ -245,11 +254,18 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
       if (myStaked <= 0n || !samples?.length) continue;
       epochsConsidered = Math.max(epochsConsidered, samples.length);
       for (const sample of samples) {
-        if (!sample.rewardYocto || !sample.stakeYocto || BigInt(sample.stakeYocto) === 0n || sample.feePercent === undefined) continue;
-        const myShare = Number(myStaked) / Number(BigInt(sample.stakeYocto));
-        if (myShare > 1) continue; // share larger than the pool means stale samples, not wealth
-        const netNear = Number(BigInt(sample.rewardYocto)) * myShare * (1 - Math.min(100, sample.feePercent) / 100);
-        total += BigInt(Math.round(netNear * 1e24));
+        if (!sample.rewardYocto || !sample.stakeYocto || sample.feePercent === undefined) continue;
+        const poolStaked = BigInt(sample.stakeYocto);
+        if (poolStaked === 0n) continue;
+        if (myStaked > poolStaked) continue; // share larger than the pool means stale samples, not wealth
+        // All of this stays in BigInt yocto. It used to go through Number and
+        // then multiply by 1e24 to "convert to yocto" — but the reward was
+        // already yocto, so every figure was scaled by 10^24 a second time and
+        // rendered as e.g. "158573288818925972948366 NEAR" for 0.1586 NEAR.
+        // Number() also silently lost precision above 2^53 on the way.
+        const feeBasisPoints = BigInt(Math.round(Math.min(100, Math.max(0, sample.feePercent)) * 100));
+        const myGrossYocto = (BigInt(sample.rewardYocto) * myStaked) / poolStaked;
+        total += (myGrossYocto * (10_000n - feeBasisPoints)) / 10_000n;
       }
     }
     return { total, epochsConsidered };
@@ -328,12 +344,27 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
       <section className="control-metrics">
         <div>
           <span>Earning</span>
-          <StreamingNear baseYocto={totals.staked > 0n ? totals.staked : undefined} apyPercent={weightedNetApy} decimals={6} />
+          {/* Zero is a number, not an absence: the three tiles beside this one
+              render "0 N" for an empty account, so a lone em dash here read as
+              "failed to load" rather than "nothing staked". */}
+          {totals.staked > 0n
+            ? <StreamingNear baseYocto={totals.staked} apyPercent={weightedNetApy} decimals={6} />
+            : <strong>{displayNear(0n)}<NearSymbol /></strong>}
           <small>{stakedPoolCount} pool{stakedPoolCount === 1 ? '' : 's'}{weightedNetApy === undefined ? '' : ` · ≈${weightedNetApy.toFixed(2)}% net APY`}</small>
         </div>
         <div><span>Cooling down</span><strong>{displayNear(totals.unbonding)}<NearSymbol /></strong><small>Waiting four epochs</small></div>
         <div className={totals.withdrawable > 0n ? 'ready' : ''}><span>Ready</span><strong>{displayNear(totals.withdrawable)}<NearSymbol /></strong><small>Available to withdraw</small></div>
-        <div className={inboxCount ? 'attention' : ''}><span>Needs you</span><strong>{inboxCount}</strong><small>{openOperations.length} open operation{openOperations.length === 1 ? '' : 's'}</small></div>
+        {/* The sub-label used to read "1 open operation" directly under a
+            headline of "0", which reads as a contradiction. An operation still
+            settling is in flight, not something asking for a decision, so it is
+            worded as such and only mentioned when there is one. */}
+        <div className={inboxCount ? 'attention' : ''}>
+          <span>Needs you</span>
+          <strong>{inboxCount}</strong>
+          <small>{openOperations.length
+            ? `${openOperations.length} more still settling`
+            : 'Pool exits and vote deadlines'}</small>
+        </div>
       </section>
 
       <nav className="control-tabs" role="tablist" aria-label="Control center sections">
@@ -418,7 +449,7 @@ export function ControlCenter({ shortlist, shortlistTarget, tab, onTabChange, on
           </section>
 
           <section className="control-panel inbox-panel">
-            <header><div><p className="kicker">Action inbox</p><h2>What needs you</h2></div><span className="inbox-count">{inboxCount}</span></header>
+            <header><div><p className="kicker">Action inbox</p><h2>What needs you</h2></div><span className={inboxCount ? 'inbox-count' : 'inbox-count clear'}>{inboxCount}</span></header>
             <div className="inbox-list">
               {readyPositions.length > 0 && <button type="button" onClick={() => onTabChange('positions')}><span className="inbox-icon ready"><CheckCircle2 size={18} /></span><div><strong>Withdraw ready stake</strong><small>{readyPositions.length} pool{readyPositions.length === 1 ? '' : 's'} · {displayNear(totals.withdrawable)}<NearSymbol /></small></div><ArrowRight size={15} /></button>}
               {coolingPositions.length > 0 && <button type="button" onClick={() => onTabChange('positions')}><span className="inbox-icon cooling"><Clock3 size={18} /></span><div><strong>Unbonding in progress</strong><small>{coolingPositions.length} pool{coolingPositions.length === 1 ? '' : 's'} · check after four epochs</small></div><ArrowRight size={15} /></button>}
