@@ -1,3 +1,4 @@
+import { withTimeout } from '@/lib/http';
 import { readOnlyNear } from '@/lib/validators';
 
 const OPERATION_STORAGE_KEY = 'nearstake:operations:v2';
@@ -228,13 +229,35 @@ export function subscribeOperations(listener: () => void) {
   };
 }
 
-export async function reconcileOperation(operation: OperationRecord) {
+/**
+ * A NEAR node answers `tx_status` only while the transaction is still in its
+ * garbage-collection window — a handful of epochs. Past that the query does not
+ * return "not found"; it stalls and then errors. A receipt older than this can
+ * never be resolved by asking again, so it is settled as `unknown` instead of
+ * being re-queried on every single load, forever.
+ */
+export const RECEIPT_RESOLVABLE_MS = 3 * 24 * 60 * 60 * 1000;
+/** Even inside the window the call can hang; nothing here is worth blocking on. */
+export const STATUS_CHECK_TIMEOUT_MS = 8_000;
+
+const UNRESOLVABLE_ERROR = 'This transaction is older than the window NEAR keeps status for, so its outcome can no longer be confirmed. Check your account history.';
+
+export async function reconcileOperation(operation: OperationRecord, now = Date.now()) {
   if (!operation.receipts.some((receipt) => receipt.hash && receipt.status !== 'finalized' && receipt.status !== 'failed')) return operation;
-  const checkedAt = new Date().toISOString();
+  const checkedAt = new Date(now).toISOString();
+  const submittedAt = new Date(operation.createdAt).getTime();
+  const unresolvable = Number.isFinite(submittedAt) && now - submittedAt > RECEIPT_RESOLVABLE_MS;
   const receipts = await Promise.all(operation.receipts.map(async (receipt): Promise<OperationReceipt> => {
     if (!receipt.hash || receipt.status === 'finalized' || receipt.status === 'failed') return receipt;
+    if (unresolvable) {
+      return { ...receipt, status: 'unknown', error: UNRESOLVABLE_ERROR, lastCheckedAt: checkedAt };
+    }
     try {
-      const outcome = await readOnlyNear.getTransactionStatus(receipt.hash, operation.signerId, 'FINAL');
+      const outcome = await withTimeout(
+        readOnlyNear.getTransactionStatus(receipt.hash, operation.signerId, 'FINAL'),
+        STATUS_CHECK_TIMEOUT_MS,
+        'Timed out asking NEAR for transaction status.',
+      );
       const classification = classifyFinalOutcome(outcome);
       return {
         ...receipt,
@@ -261,6 +284,9 @@ export async function reconcileOperation(operation: OperationRecord) {
 
 export async function reconcileOperations(signerId: string) {
   const operations = listOperations(signerId);
-  return Promise.all(operations.map((operation) => reconcileOperation(operation)));
+  // allSettled, not all: one receipt the chain will not answer for must not
+  // abandon the reconciliation of every other operation.
+  const results = await Promise.allSettled(operations.map((operation) => reconcileOperation(operation)));
+  return results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
 }
 

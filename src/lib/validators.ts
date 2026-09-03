@@ -1,4 +1,5 @@
 import { Near } from 'near-kit';
+import { withTimeout } from '@/lib/http';
 import { BLOCKS_PER_EPOCH, CREATOR_POOL_ID, FALLBACK_EPOCH_SECONDS } from '@/config';
 import { profileCopyFor } from '@/data/profileCopy';
 import { rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
@@ -254,23 +255,20 @@ export function excludeCaptureCoalition<T>(rankedValidators: T[], captureCount: 
   return rankedValidators.slice(captureCount);
 }
 
+/** Two view calls against one pool; past this the card is not going to render. */
+const POOL_METADATA_TIMEOUT_MS = 8_000;
+
 const poolMetadataCache = new Map<string, Promise<{ ownerId: string; feePercent: number }>>();
 
 async function readPoolMetadata(accountId: string) {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const metadata = Promise.all([
-    readOnlyNear.view<string>(accountId, 'get_owner_id', {}),
-    readOnlyNear.view<FeeFraction>(accountId, 'get_reward_fee_fraction', {}),
-  ]);
-  // If the timeout wins the race, `metadata` is still pending and will usually
-  // reject; keep a handler attached so it never surfaces as an unhandled rejection.
-  metadata.catch(() => undefined);
-  const timeout = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(() => reject(new Error(`${accountId} compatibility check timed out.`)), 8_000);
-  });
-  const [ownerId, fee] = await Promise.race([metadata, timeout]).finally(() => {
-    if (timeoutId !== undefined) clearTimeout(timeoutId);
-  });
+  const [ownerId, fee] = await withTimeout(
+    Promise.all([
+      readOnlyNear.view<string>(accountId, 'get_owner_id', {}),
+      readOnlyNear.view<FeeFraction>(accountId, 'get_reward_fee_fraction', {}),
+    ]),
+    POOL_METADATA_TIMEOUT_MS,
+    `${accountId} compatibility check timed out.`,
+  );
   if (!ownerId || !fee || fee.denominator <= 0) throw new Error('Not a compatible staking pool');
   return { ownerId, feePercent: (fee.numerator / fee.denominator) * 100 };
 }

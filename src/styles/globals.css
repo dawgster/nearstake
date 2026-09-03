@@ -540,6 +540,10 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .owner-result svg { color: var(--moss); }
 .owner-result span { font-family: var(--mono); text-transform: uppercase; font-size: 10px; color: var(--muted); }
 .owner-result strong { display: block; text-transform: none; color: var(--ink); font-size: 11px; margin-top: 2px; }
+/* Reading the owner is not the same as being the owner: a pool someone else
+   owns must not be presented on the same green panel as a successful claim. */
+.owner-result.mismatch { border-color: rgba(240,78,53,.4); background: #fbe6e1; }
+.owner-result.mismatch svg { color: var(--tomato); }
 .owner-reach { margin: -8px 0 18px; padding: 10px 12px; border: 1px dashed var(--line); }
 .owner-reach > span { display: block; font-family: var(--mono); text-transform: uppercase; font-size: 10px; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; }
 .owner-reach p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink); }
@@ -615,6 +619,8 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .staged-warning svg { flex: none; color: #9b6b08; }
 .staged-warning p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .inbox-count { width: 33px; height: 33px; border-radius: 50%; display: grid; place-items: center; background: var(--tomato); color: white; font-family: var(--mono); font-size: 10px; }
+/* A red alert dot reading "0" says the opposite of what it means. */
+.inbox-count.clear { background: transparent; border: 1px solid var(--line); color: var(--muted); }
 .inbox-list { padding: 10px 18px; }
 .inbox-list > button { width: 100%; min-height: 68px; border: 0; border-bottom: 1px solid var(--line); background: transparent; display: grid; grid-template-columns: 38px 1fr 20px; gap: 10px; align-items: center; text-align: left; cursor: pointer; }
 .inbox-list > button:hover { background: var(--paper); }
@@ -761,7 +767,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .discover-layout { display: flex; flex-direction: column; min-height: 0; padding: 22px 14px 28px; gap: 26px; }
   .route-loading { min-height: calc(100vh - 65px); }
   .intro-column { display: block; padding: 0; align-self: stretch; }
-  .intro-copy { display: grid; grid-template-columns: 1fr auto; align-items: end; }
+  .intro-copy { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 20px; }
   .live-label { grid-column: 1 / -1; margin-bottom: 13px; }
   .intro-copy h1 { font-size: 43px; }
   .intro-copy > p { font-size: 14px; margin: 0; max-width: 165px; line-height: 1.5; }
@@ -869,6 +875,16 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .control-connect h1 { font-size: 58px; }
 }
 
+/* The compact hero puts the headline beside the intro paragraph. It had no
+   gutter at all, so from 320px to 640px the two columns physically touched —
+   at 390px the "t" of "just" ran into "Meet". Above this width a 20px gap is
+   enough; below it the paragraph's 165px leaves the 43px headline under 200px,
+   which is too narrow to set, so the columns stack instead. */
+@media (max-width: 520px) {
+  .intro-copy { grid-template-columns: 1fr; align-items: start; gap: 14px; }
+  .intro-copy > p { max-width: none; }
+}
+
 @media (max-width: 390px) {
   .profile-card, .loading-card, .end-card { height: 585px; }
   .identity-block h2 { font-size: 21px; }
@@ -879,3 +895,13 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Shown once when a link pointed at a route this app does not have. The path
+   is rewritten to "/" either way; this is the only thing that distinguishes a
+   typo from an ordinary visit. */
+.route-miss { display: flex; align-items: center; gap: 9px; margin: 0; padding: 9px 16px; border-bottom: 1px solid var(--line); background: var(--warning-soft); color: var(--warning-ink); }
+.route-miss svg { flex: none; color: var(--warning-ink); }
+.route-miss p { margin: 0; flex: 1; font-size: 12px; color: var(--warning-ink); }
+.route-miss code { font-family: var(--mono); font-size: 11px; }
+.route-miss button { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+.route-miss button:hover { color: var(--ink); border-color: var(--ink); }

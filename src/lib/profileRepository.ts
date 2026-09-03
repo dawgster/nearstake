@@ -1,4 +1,5 @@
 import { generateNonce } from 'near-kit';
+import { fetchJson } from '@/lib/http';
 import { PROFILE_API_BASE_URL, PROFILE_RECIPIENT } from '@/config';
 import { isLocalMediaUrl, pruneLocalMedia, resolveLocalMediaUrl } from '@/lib/localMedia';
 import type { MediaKind, ProfileMedia, SavedValidatorProfile } from '@/types';
@@ -140,17 +141,13 @@ export async function loadPublishedProfiles({ resolveLocalMedia = true }: { reso
     }
     return profiles;
   }
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 5_000);
-  try {
-    const response = await fetch(`${PROFILE_API_BASE_URL}/v1/validator-profiles`, { headers: { Accept: 'application/json' }, signal: controller.signal });
-    if (!response.ok) throw new Error(`Profile service returned HTTP ${response.status}.`);
-    const payload = await response.json() as { profiles?: unknown };
-    if (!Array.isArray(payload.profiles)) throw new Error('Profile service returned an invalid profile list.');
-    return byPoolId(payload.profiles);
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
+  const payload = await fetchJson<{ profiles?: unknown }>(`${PROFILE_API_BASE_URL}/v1/validator-profiles`, {
+    timeoutMs: 5_000,
+    init: { headers: { Accept: 'application/json' } },
+    messageForStatus: (status) => `Profile service returned HTTP ${status}.`,
+  });
+  if (!Array.isArray(payload.profiles)) throw new Error('Profile service returned an invalid profile list.');
+  return byPoolId(payload.profiles);
 }
 
 export async function requestProfileNonce(poolId: string, ownerId: string): Promise<ProfileNonceChallenge> {

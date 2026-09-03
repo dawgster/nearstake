@@ -1,4 +1,5 @@
 import { VALIDATOR_HISTORY_API_BASE_URL } from '@/config';
+import { fetchJson } from '@/lib/http';
 import { netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
 
 /**
@@ -164,23 +165,15 @@ export async function fetchValidatorTrend(
 ): Promise<ValidatorTrend | undefined> {
   if (!VALIDATOR_HISTORY_API_BASE_URL) return undefined;
 
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal?.addEventListener('abort', abort);
-  const timeoutId = setTimeout(abort, REQUEST_TIMEOUT_MS);
+  const url = `${VALIDATOR_HISTORY_API_BASE_URL}/v1/validators/${encodeURIComponent(accountId)}/history?limit=${limit}`;
+  const payload = await fetchJson<{ accountId?: string; samples?: unknown }>(url, {
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    signal,
+    init: { headers: { Accept: 'application/json' } },
+    messageForStatus: (status) => `Validator history service returned HTTP ${status}.`,
+  });
+  if (payload.accountId !== accountId) throw new Error('Validator history service returned another validator.');
+  if (!Array.isArray(payload.samples)) throw new Error('Validator history service returned an invalid sample list.');
 
-  try {
-    const url = `${VALIDATOR_HISTORY_API_BASE_URL}/v1/validators/${encodeURIComponent(accountId)}/history?limit=${limit}`;
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
-    if (!response.ok) throw new Error(`Validator history service returned HTTP ${response.status}.`);
-
-    const payload = await response.json() as { accountId?: string; samples?: unknown };
-    if (payload.accountId !== accountId) throw new Error('Validator history service returned another validator.');
-    if (!Array.isArray(payload.samples)) throw new Error('Validator history service returned an invalid sample list.');
-
-    return trendFromSamples(payload.samples.filter(isSample).slice(0, limit), { epochsPerYear });
-  } finally {
-    clearTimeout(timeoutId);
-    signal?.removeEventListener('abort', abort);
-  }
+  return trendFromSamples(payload.samples.filter(isSample).slice(0, limit), { epochsPerYear });
 }

@@ -1,0 +1,11 @@
+# NearStake — https://nearstake.date
+User-agent: *
+Allow: /
+
+# Client-side app routes hold no crawlable content of their own; every
+# validator page is reachable from the homepage deck and its own share link.
+Disallow: /plan
+Disallow: /control
+Disallow: /mix/
+
+Sitemap: https://nearstake.date/sitemap.xml

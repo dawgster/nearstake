@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BadgeCheck, Camera, Check, Copy, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, Video, X } from 'lucide-react';
+import { BadgeCheck, Camera, Check, CircleAlert, Copy, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, Video, X } from 'lucide-react';
 import { verifyNep413Signature } from 'near-kit';
 import { useNearWallet } from 'near-connect-hooks';
 import { useDialog } from '@/hooks/useDialog';
@@ -40,6 +40,11 @@ const newMediaRow = (media: ProfileMedia = { kind: 'image', url: '' }): MediaRow
 export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
   const [poolId, setPoolId] = useState('');
   const [ownerId, setOwnerId] = useState('');
+  // Reading the owner is not the same as being the owner. The check used to
+  // report "ON-CHAIN OWNER x" on a green success panel and leave the save
+  // button live no matter who was connected, so the only way to discover you
+  // were on the wrong account was to fill in the whole form and have the
+  // signature rejected at the very end.
   const [fields, setFields] = useState(initialFields);
   const [media, setMedia] = useState<MediaRow[]>(() => [newMediaRow()]);
   const [checking, setChecking] = useState(false);
@@ -145,6 +150,8 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
     }
   };
 
+  const ownerMismatch = Boolean(ownerId && signedAccountId && signedAccountId !== ownerId);
+
   const proveAndSave = async () => {
     setError('');
     if (!signedAccountId) {
@@ -233,7 +240,14 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
             <div className="studio-form">
               <label>Staking pool account<div className="inline-field"><input value={poolId} onChange={(event) => { setPoolId(event.target.value); setOwnerId(''); }} placeholder="your-pool.poolv1.near" /><button type="button" onClick={() => void checkOwnership()} disabled={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button></div></label>
 
-              {ownerId && <div className="owner-result"><BadgeCheck size={18} /><span>On-chain owner<strong>{ownerId}</strong></span></div>}
+              {ownerId && (ownerMismatch ? (
+                <div className="owner-result mismatch">
+                  <CircleAlert size={18} />
+                  <span>Not your pool<strong>Owned by {ownerId}. Connect that account to edit this profile.</strong></span>
+                </div>
+              ) : (
+                <div className="owner-result"><BadgeCheck size={18} /><span>On-chain owner<strong>{ownerId}</strong></span></div>
+              ))}
               {durableProfiles && ownerId && (
                 <div className="owner-reach">
                   <span>Shared-profile reach</span>
@@ -308,7 +322,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                 </div>
               )}
 
-              <button className="primary-action" type="button" onClick={() => void proveAndSave()} disabled={!ownerId || signing}>
+              <button className="primary-action" type="button" onClick={() => void proveAndSave()} disabled={!ownerId || signing || ownerMismatch}>
                 {signing ? <><LoaderCircle className="spin" size={18} /> Verifying signature…</> : <><ShieldCheck size={18} /> {signedAccountId ? 'Prove ownership & save' : 'Connect owner wallet'}</>}
               </button>
             </div>

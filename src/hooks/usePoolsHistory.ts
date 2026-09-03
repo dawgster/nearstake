@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { VALIDATOR_HISTORY_API_BASE_URL } from '@/config';
+import { fetchJson } from '@/lib/http';
 import type { ValidatorEpochSample } from '@/lib/validatorHistory';
 
 /**
@@ -16,18 +17,14 @@ export function usePoolsHistory(poolIds: string[], limit = 30) {
     let cancelled = false;
     void Promise.all(key.split(',').map(async (poolId) => {
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6_000);
-        const response = await fetch(
+        const payload = await fetchJson<{ accountId?: string; samples?: ValidatorEpochSample[] }>(
           `${VALIDATOR_HISTORY_API_BASE_URL}/v1/validators/${encodeURIComponent(poolId)}/history?limit=${limit}`,
-          { headers: { Accept: 'application/json' }, signal: controller.signal },
+          { timeoutMs: 6_000, init: { headers: { Accept: 'application/json' } } },
         );
-        clearTimeout(timeoutId);
-        if (!response.ok) return;
-        const payload = await response.json() as { accountId?: string; samples?: ValidatorEpochSample[] };
         if (payload.accountId !== poolId || !Array.isArray(payload.samples) || payload.samples.length === 0) return;
         return [poolId, payload.samples] as const;
       } catch {
+        // One pool's history missing is a thinner sparkline, not a failure.
         return undefined;
       }
     })).then((entries) => {

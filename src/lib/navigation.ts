@@ -42,6 +42,22 @@ export function mixIdFromPath(pathname: string): string | undefined {
   return match ? match[1] : undefined;
 }
 
+/**
+ * Whether a path corresponds to something this app actually routes.
+ *
+ * `viewFromPath` answers "discover" for anything it does not recognise, which
+ * is the right default — nobody should be stranded on a dead page — but it
+ * makes a typo indistinguishable from visiting the homepage. The URL is
+ * rewritten to "/" and the deck appears as if nothing happened. Callers use
+ * this to say so once, rather than silently pretending the link was fine.
+ */
+export function isKnownPath(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  if (VALIDATOR_PATH_PATTERN.test(normalized) || MIX_PATH_PATTERN.test(normalized)) return true;
+  if (normalized in LEGACY_PATHS) return true;
+  return (Object.keys(PATHS) as DiscoveryView[]).some((view) => PATHS[view] === normalized);
+}
+
 export function viewFromPath(pathname: string): DiscoveryView {
   const normalized = pathname.replace(/\/+$/, '') || '/';
   if (VALIDATOR_PATH_PATTERN.test(normalized) || MIX_PATH_PATTERN.test(normalized)) return 'discover';
