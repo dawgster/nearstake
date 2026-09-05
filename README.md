@@ -86,12 +86,12 @@ Meta Pool mode does not directly move or stake the user's NEAR. It changes mpDAO
 
 The portfolio uses FastNEAR only to discover pools an account has interacted with. Every displayed balance and withdrawal flag comes from that pool's authoritative `get_account` view. Before staking, voting, unstaking, refreshing, or withdrawing, NearStake records the intent. Wallet outcomes remain submitted or unknown until the Control Room checks the transaction and all receipts at NEAR `FINAL`; an interrupted wallet flow is never labeled failed merely because the browser did not receive a response. Rebalancing is intentionally not presented as atomic: unstake, wait four epochs, withdraw, and restake are separate wallet-approved stages. To avoid resetting a combined cooldown, NearStake asks the user to finish an existing unstake/withdraw cycle on a pool before starting another one there.
 
-The validator-owner studio proves that the signing account matches the pool contract's on-chain owner and cryptographically verifies the NEP-413 signature. The production profile API service (see [`service/README.md`](service/README.md)) implements the contract documented in [`docs/profile-api.md`](docs/profile-api.md): single-use nonces, on-chain owner re-verification, signature verification, HTTPS media uploads, moderation, and aggregate share analytics. Point `VITE_PROFILE_API_BASE_URL` at it for durable publication. Without it, the app explicitly uses browser-local profile mode (uploads land in IndexedDB). The profile service is responsible for:
+The validator-owner studio proves that the signing account matches the pool contract's on-chain owner and cryptographically verifies the NEP-413 signature. The production profile API service (see [`service/README.md`](service/README.md)) implements the contract documented in [`docs/profile-api.md`](docs/profile-api.md): single-use nonces, on-chain owner re-verification, on-chain proof that the signing key is a full-access key of that owner, signature verification, HTTPS media uploads, moderation, and aggregate share analytics. Point `VITE_PROFILE_API_BASE_URL` at it for durable publication. Without it, the app explicitly uses browser-local profile mode (uploads land in IndexedDB). The profile service is responsible for:
 
 - a backend-issued, single-use nonce with replay protection;
 - durable signature/profile storage and an audit history;
 - media upload storage, content validation, moderation, and abuse controls;
-- server-side signature and pool-owner re-verification;
+- server-side re-verification of the pool owner, the signing key’s full access to that owner account, and the signature;
 - a profile update/revocation policy.
 
 Copy `.env.example` to `.env` and set the service URL for durable profile publication. Leave it empty to stay in browser-local mode — any non-empty value makes the app state that a durable service is connected, so do not point it at a placeholder host.

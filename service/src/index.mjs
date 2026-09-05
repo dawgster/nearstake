@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JsonStore } from './store.mjs';
 import { timestampedNonce, verifyNep413Signature } from './nep413.mjs';
+import { createChainReader } from './chain.mjs';
 import { HistoryIndex } from './history.mjs';
 import { renderMixCard } from './og.mjs';
 import { configurePush, notifyFeeChanges, pushConfigured, pushPublicKey } from './push.mjs';
@@ -34,6 +35,8 @@ const MAX_MEDIA_URL_LENGTH = 2048;
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 const state = new JsonStore(path.join(DATA_DIR, 'state.json'), { nonces: {}, profiles: {}, events: {}, mixes: {}, pushSubscriptions: {} });
 const history = new HistoryIndex(DATA_DIR, RPC_URL);
+// The two on-chain proofs the publish route stands on.
+const { getPoolOwnerId, ownsFullAccessKey } = createChainReader(RPC_URL);
 configurePush({
   publicKey: process.env.VAPID_PUBLIC_KEY,
   privateKey: process.env.VAPID_PRIVATE_KEY,
@@ -100,33 +103,6 @@ function publicBaseUrl(request) {
 }
 
 const isAccountId = (value) => typeof value === 'string' && value.length >= 2 && value.length <= 64 && /^[a-z\d._-]+$/.test(value);
-
-// ---------------------------------------------------------------------------
-// Pool ownership, straight from the chain, cached — a pool's owner essentially
-// never changes, and publish is the only path that needs it.
-const ownerCache = new Map();
-const OWNER_CACHE_TTL_MS = 60 * 60 * 1000;
-
-async function getPoolOwnerId(poolId) {
-  const cached = ownerCache.get(poolId);
-  if (cached && Date.now() - cached.at < OWNER_CACHE_TTL_MS) return cached.ownerId;
-  const response = await fetch(RPC_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0', id: 'nearstake',
-      method: 'query',
-      params: { request_type: 'call_function', finality: 'final', account_id: poolId, method_name: 'get_owner_id', args_base64: '' },
-    }),
-  });
-  const json = await response.json();
-  const bytes = json?.result?.result;
-  if (!Array.isArray(bytes)) throw new Error('Pool contract query failed.');
-  const ownerId = Buffer.from(bytes).toString('utf8').replaceAll('"', '');
-  if (!isAccountId(ownerId)) throw new Error('Pool did not return a valid owner.');
-  ownerCache.set(poolId, { ownerId, at: Date.now() });
-  return ownerId;
-}
 
 // ---------------------------------------------------------------------------
 // 1. Nonces: single-use, short-lived, bound to pool + owner.
@@ -221,6 +197,23 @@ app.post('/v1/validator-profiles', rateLimit('publish', 20, 60 * 60 * 1000), asy
     }
     if (onChainOwner !== profile.ownerId) {
       response.status(403).json({ error: `The pool is owned by ${onChainOwner}, not ${profile.ownerId}.` });
+      return;
+    }
+
+    // Ties the signature to the account. Everything above this line is about
+    // strings the caller chose; this is the first check they cannot answer for
+    // themselves without the owner's private key.
+    let keyBelongsToOwner;
+    try {
+      keyBelongsToOwner = process.env.SKIP_CHAIN_OWNER_CHECK === '1'
+        ? true // Dev/smoke only: skips both on-chain proofs together.
+        : await ownsFullAccessKey(profile.ownerId, profile.publicKey);
+    } catch {
+      response.status(403).json({ error: `Could not check ${profile.publicKey} against ${profile.ownerId} on-chain.` });
+      return;
+    }
+    if (!keyBelongsToOwner) {
+      response.status(403).json({ error: `${profile.publicKey} is not a full-access key on ${profile.ownerId}.` });
       return;
     }
 
