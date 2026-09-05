@@ -61,22 +61,18 @@ function connect(accountId: string | undefined = OWNER) {
   });
 }
 
-/**
- * The dialog moves focus to its close button in a `requestAnimationFrame` after
- * mount. Typing before that lands means the focus jump arrives mid-word and the
- * rest of the keystrokes go to the close button, so wait for it to settle.
- */
-async function open() {
-  render(<OwnerStudio open onClose={() => undefined} onSaved={() => undefined} />);
-  const close = screen.getByRole('button', { name: /close owner studio/i });
-  await waitFor(() => expect(close).toHaveFocus());
+function open() {
+  render(<OwnerStudio onBack={() => undefined} onSaved={() => undefined} />);
 }
 
 async function openAndCheck(user: ReturnType<typeof userEvent.setup>, pool = POOL) {
-  await open();
+  open();
   await user.type(screen.getByPlaceholderText('your-pool.poolv1.near'), pool);
   await user.click(screen.getByRole('button', { name: /check pool owner/i }));
 }
+
+/** The gallery in document order: what the owner has actually arranged. */
+const galleryUrls = () => screen.getAllByLabelText(/^Profile media URL/).map((input) => (input as HTMLInputElement).value);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -93,6 +89,8 @@ beforeEach(() => {
   });
   vi.mocked(publishValidatorProfile).mockImplementation(async ({ profile }) =>
     ({ profile: { ...profile, publication: 'remote' as const }, storage: 'remote' as const }));
+  vi.mocked(uploadProfileMedia).mockImplementation(async (file) =>
+    ({ url: `https://cdn.example/${file.name}`, kind: file.type.startsWith('video') ? 'video' : 'image', sizeBytes: file.size }));
 });
 
 describe('OwnerStudio publication', () => {
@@ -143,8 +141,8 @@ describe('OwnerStudio form defaults', () => {
   // These used to be pre-filled values, so an owner who left them alone
   // published "Tell delegators what makes your pool worth a right swipe." as
   // their public tagline.
-  it('prompts for the headline and tagline instead of pre-filling them', async () => {
-    await open();
+  it('prompts for the headline and tagline instead of pre-filling them', () => {
+    open();
 
     const tagline = screen.getByPlaceholderText('What makes your pool worth a right swipe?');
     expect(tagline).toHaveValue('');
@@ -178,8 +176,8 @@ describe('OwnerStudio uploads', () => {
 
   // `hidden` takes the input out of the tab order, and a <label> is never
   // focusable, so the upload button could not be reached without a mouse.
-  it('keeps the file input focusable', async () => {
-    await open();
+  it('keeps the file input focusable', () => {
+    open();
 
     const input = screen.getByLabelText('Upload media 1');
     expect(input).not.toHaveAttribute('hidden');
@@ -239,5 +237,300 @@ describe('OwnerStudio pool check errors', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Enter a complete pool account/);
     expect(getPoolOwner).not.toHaveBeenCalled();
+  });
+});
+
+describe('OwnerStudio gallery ordering', () => {
+  /** Fills row 1 and adds a row per extra URL, so the gallery reads top to bottom. */
+  async function fillGallery(user: ReturnType<typeof userEvent.setup>, urls: string[]) {
+    for (const [index, url] of urls.entries()) {
+      if (index > 0) await user.click(screen.getByRole('button', { name: /add media/i }));
+      await user.type(screen.getByLabelText(`Profile media URL ${index + 1}`), url);
+    }
+  }
+
+  it('moves an item earlier and carries its URL with it', async () => {
+    const user = userEvent.setup();
+    open();
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png']);
+
+    await user.click(screen.getByRole('button', { name: 'Move media 3 earlier' }));
+
+    expect(galleryUrls()).toEqual(['https://a.example/1.png', 'https://c.example/3.png', 'https://b.example/2.png']);
+  });
+
+  it('moves an item later', async () => {
+    const user = userEvent.setup();
+    open();
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
+
+    await user.click(screen.getByRole('button', { name: 'Move media 1 later' }));
+
+    expect(galleryUrls()).toEqual(['https://b.example/2.png', 'https://a.example/1.png']);
+  });
+
+  it('cannot move the first item earlier or the last item later', async () => {
+    const user = userEvent.setup();
+    open();
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
+
+    expect(screen.getByRole('button', { name: 'Move media 1 earlier' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move media 2 later' })).toBeDisabled();
+  });
+
+  // Position one is the cover on the swipe card, so the order the owner arranges
+  // is the order that has to reach the signed payload.
+  it('publishes the gallery in the order shown', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
+
+    await user.click(screen.getByRole('button', { name: 'Move media 2 earlier' }));
+    await user.click(screen.getByRole('button', { name: /prove ownership & save/i }));
+
+    await waitFor(() => expect(publishValidatorProfile).toHaveBeenCalledTimes(1));
+    const { profile, message } = vi.mocked(publishValidatorProfile).mock.calls[0][0];
+    expect(profile.media?.map((item) => item.url)).toEqual(['https://b.example/2.png', 'https://a.example/1.png']);
+    expect(profile.mediaUrl).toBe('https://b.example/2.png');
+    // The signature covers the payload, so the order has to be inside it too.
+    expect(JSON.parse(message).profile.media[0].url).toBe('https://b.example/2.png');
+  });
+
+  // Focus used to land back at the top of the document, because the pressed
+  // button either moved with the row or was disabled out from under it.
+  it('keeps focus on the item that was moved', async () => {
+    const user = userEvent.setup();
+    open();
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
+
+    await user.click(screen.getByRole('button', { name: 'Move media 2 earlier' }));
+
+    // The row is position 1 now, so its "earlier" button is disabled and focus
+    // falls through to the one control that still applies to it.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Move media 1 later' })).toHaveFocus());
+  });
+});
+
+describe('OwnerStudio gallery deletion', () => {
+  it('removes the row it was asked to remove', async () => {
+    const user = userEvent.setup();
+    open();
+    await user.type(screen.getByLabelText('Profile media URL 1'), 'https://a.example/1.png');
+    await user.click(screen.getByRole('button', { name: /add media/i }));
+    await user.type(screen.getByLabelText('Profile media URL 2'), 'https://b.example/2.png');
+
+    await user.click(screen.getByRole('button', { name: 'Remove media 1' }));
+
+    expect(galleryUrls()).toEqual(['https://b.example/2.png']);
+  });
+
+  // The old gallery hid the remove button on the last remaining row, so a single
+  // wrong photo could be edited but never taken off the profile.
+  it('removes the last remaining item and offers an empty gallery', async () => {
+    const user = userEvent.setup();
+    open();
+    await user.type(screen.getByLabelText('Profile media URL 1'), 'https://a.example/1.png');
+
+    await user.click(screen.getByRole('button', { name: 'Remove media 1' }));
+
+    expect(screen.queryAllByLabelText(/^Profile media URL/)).toHaveLength(0);
+    expect(screen.getByText(/No media yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /add media/i })).toBeEnabled();
+  });
+
+  it('stops offering new slots at six', async () => {
+    const user = userEvent.setup();
+    open();
+    for (let added = 1; added < 6; added += 1) await user.click(screen.getByRole('button', { name: /add media/i }));
+
+    expect(screen.getAllByLabelText(/^Profile media URL/)).toHaveLength(6);
+    expect(screen.queryByRole('button', { name: /add media/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('OwnerStudio as a page', () => {
+  it('is a page with a way back, not a dialog over the deck', async () => {
+    const onBack = vi.fn();
+    const user = userEvent.setup();
+    render(<OwnerStudio onBack={onBack} onSaved={() => undefined} />);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /back to discovery/i }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * jsdom has no DataTransfer, and the studio reads `types` to tell a file drag
+ * from a row drag. This is the smallest thing that behaves like one.
+ */
+function dataTransfer({ files = [] as File[], row }: { files?: File[]; row?: number } = {}) {
+  const data = new Map<string, string>();
+  if (row !== undefined) data.set('application/x-nearstake-media-row', String(row));
+  return {
+    files,
+    // A getter, not a snapshot: `dragstart` calls `setData`, and every handler
+    // after it decides what the drag is by reading `types`.
+    get types() { return [...(files.length ? ['Files'] : []), ...data.keys()]; },
+    getData: (type: string) => data.get(type) ?? '',
+    setData: (type: string, value: string) => { data.set(type, value); },
+    setDragImage: () => undefined,
+    dropEffect: 'none',
+    effectAllowed: 'none',
+  } as unknown as DataTransfer;
+}
+
+const png = (name: string) => new File([new Uint8Array(8)], name, { type: 'image/png' });
+const rows = () => Array.from(document.querySelectorAll<HTMLElement>('.media-row'));
+
+/**
+ * `fireEvent.dragOver` builds a plain Event in jsdom, which drops `clientY` —
+ * and the pointer's height inside the row is what decides whether the drop lands
+ * before it or after. A MouseEvent carries the coordinate properly.
+ */
+function dragOverAt(row: HTMLElement, transfer: DataTransfer, clientY: number) {
+  const event = new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY });
+  Object.defineProperty(event, 'dataTransfer', { value: transfer });
+  fireEvent(row, event);
+}
+
+/** jsdom measures everything as zero, so give the rows a real box to aim at. */
+function stubRowBoxes() {
+  rows().forEach((row, index) => {
+    row.getBoundingClientRect = () => ({
+      top: index * 100, bottom: index * 100 + 100, height: 100,
+      left: 0, right: 0, width: 0, x: 0, y: index * 100, toJSON: () => undefined,
+    }) as DOMRect;
+  });
+}
+
+describe('OwnerStudio drag and drop uploads', () => {
+  it('uploads files dropped on the gallery', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+
+    fireEvent.drop(screen.getByTestId('gallery'), { dataTransfer: dataTransfer({ files: [png('one.png'), png('two.png')] }) });
+
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://cdn.example/one.png', 'https://cdn.example/two.png']));
+  });
+
+  // The first file lands in the empty starting row rather than pushing it down.
+  it('fills empty slots before appending new ones', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+    await user.type(screen.getByLabelText('Profile media URL 1'), 'https://kept.example/a.png');
+    await user.click(screen.getByRole('button', { name: /add media/i }));
+
+    fireEvent.drop(screen.getByTestId('gallery'), { dataTransfer: dataTransfer({ files: [png('dropped.png')] }) });
+
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://kept.example/a.png', 'https://cdn.example/dropped.png']));
+  });
+
+  it('replaces the row a file is dropped on', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+    await user.type(screen.getByLabelText('Profile media URL 1'), 'https://old.example/a.png');
+    await user.click(screen.getByRole('button', { name: /add media/i }));
+    await user.type(screen.getByLabelText('Profile media URL 2'), 'https://kept.example/b.png');
+
+    fireEvent.drop(rows()[0], { dataTransfer: dataTransfer({ files: [png('new.png')] }) });
+
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://cdn.example/new.png', 'https://kept.example/b.png']));
+  });
+
+  it('takes what fits and says how many were left out', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+
+    fireEvent.drop(screen.getByTestId('gallery'), {
+      dataTransfer: dataTransfer({ files: Array.from({ length: 8 }, (_, index) => png(`f${index}.png`)) }),
+    });
+
+    await waitFor(() => expect(galleryUrls()).toHaveLength(6));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Only 6 of 8 files fit/);
+  });
+});
+
+describe('OwnerStudio drag and drop ordering', () => {
+  async function threeRows(user: ReturnType<typeof userEvent.setup>) {
+    open();
+    for (const [index, url] of ['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png'].entries()) {
+      if (index > 0) await user.click(screen.getByRole('button', { name: /add media/i }));
+      await user.type(screen.getByLabelText(`Profile media URL ${index + 1}`), url);
+    }
+    stubRowBoxes();
+  }
+
+  it('drops a row in front of the one it is released on', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(rows()[2].querySelector('.media-grip')!, { dataTransfer: transfer });
+    // Above the first row's midpoint: insert before it.
+    dragOverAt(rows()[0], transfer, 20);
+    fireEvent.drop(rows()[0], { dataTransfer: transfer });
+
+    expect(galleryUrls()).toEqual(['https://c.example/3.png', 'https://a.example/1.png', 'https://b.example/2.png']);
+  });
+
+  it('drops a row after the one it is released on when released past its middle', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(rows()[0].querySelector('.media-grip')!, { dataTransfer: transfer });
+    // Row 3 spans 200-300, so 280 is past its midpoint: land at the end.
+    dragOverAt(rows()[2], transfer, 280);
+    fireEvent.drop(rows()[2], { dataTransfer: transfer });
+
+    expect(galleryUrls()).toEqual(['https://b.example/2.png', 'https://c.example/3.png', 'https://a.example/1.png']);
+  });
+
+  it('leaves the order alone when a row is dropped back where it started', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(rows()[1].querySelector('.media-grip')!, { dataTransfer: transfer });
+    dragOverAt(rows()[1], transfer, 120);
+    fireEvent.drop(rows()[1], { dataTransfer: transfer });
+
+    expect(galleryUrls()).toEqual(['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png']);
+  });
+
+  it('shows where the row would land while it is being dragged', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(rows()[2].querySelector('.media-grip')!, { dataTransfer: transfer });
+    expect(rows()[2]).toHaveClass('dragging');
+
+    dragOverAt(rows()[0], transfer, 20);
+    expect(rows()[0]).toHaveClass('drop-before');
+
+    // Past the last row's midpoint the marker moves to its trailing edge.
+    dragOverAt(rows()[2], transfer, 280);
+    expect(rows()[2]).toHaveClass('drop-after');
+
+    fireEvent.dragEnd(rows()[2].querySelector('.media-grip')!, { dataTransfer: transfer });
+    expect(document.querySelectorAll('.media-row.dragging, .media-row.drop-before, .media-row.drop-after')).toHaveLength(0);
+  });
+
+  // Both gestures land on the same elements and mean opposite things.
+  it('does not reorder when the drag is carrying files', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+
+    dragOverAt(rows()[0], dataTransfer({ files: [png('x.png')] }), 20);
+
+    expect(document.querySelectorAll('.media-row.drop-before')).toHaveLength(0);
+    expect(galleryUrls()).toEqual(['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png']);
   });
 });

@@ -44,8 +44,6 @@ const Home = () => {
   const [view, setView] = useState<DiscoveryView>(() => (
     typeof window === 'undefined' ? 'discover' : viewFromPath(window.location.pathname)
   ));
-  const [studioOpen, setStudioOpen] = useState(false);
-  const [studioInitialized, setStudioInitialized] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<string | undefined>(() => (
     typeof window === 'undefined' ? undefined : validatorIdFromPath(window.location.pathname)
   ));
@@ -66,14 +64,9 @@ const Home = () => {
     typeof window === 'undefined' || isKnownPath(window.location.pathname) ? '' : window.location.pathname
   ));
 
-  const closeStudio = useCallback(() => setStudioOpen(false), []);
   const closeProfile = useCallback(() => {
     setSelectedProfile(undefined);
     setSharedProfileOpen(false);
-  }, []);
-  const openStudio = useCallback(() => {
-    setStudioInitialized(true);
-    setStudioOpen(true);
   }, []);
   const openProfile = useCallback((accountId: string) => {
     setProfileInitialized(true);
@@ -266,7 +259,7 @@ const Home = () => {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (studioOpen || selectedProfile || view !== 'discover' || !currentValidator) return;
+      if (selectedProfile || view !== 'discover' || !currentValidator) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (event.key === 'ArrowLeft') swipe('left');
@@ -274,7 +267,7 @@ const Home = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentValidator, selectedProfile, studioOpen, swipe, view]);
+  }, [currentValidator, selectedProfile, swipe, view]);
 
   // A genuinely new lap: the deck is dealt again in a different order, which is
   // what the copy has always promised.
@@ -310,17 +303,22 @@ const Home = () => {
     });
   }, []);
 
-  const studio = studioInitialized && (
-    <Suspense fallback={null}>
-      <ErrorBoundary label="The owner studio">
-        <OwnerStudio open={studioOpen} onClose={closeStudio} onSaved={ownerProfileSaved} />
-      </ErrorBoundary>
-    </Suspense>
+  const topBar = (
+    <TopBar onOpenStudio={() => setView('studio')} onOpenControl={() => setView('control')} />
   );
 
-  const topBar = (
-    <TopBar onOpenStudio={openStudio} onOpenControl={() => setView('control')} />
-  );
+  if (view === 'studio') {
+    return (
+      <div className="app-shell">
+        {topBar}
+        <Suspense fallback={<RouteLoading label="Opening the owner studio" />}>
+          <ErrorBoundary label="The owner studio" onReset={() => setView('discover')}>
+            <OwnerStudio onBack={() => setView('discover')} onSaved={ownerProfileSaved} />
+          </ErrorBoundary>
+        </Suspense>
+      </div>
+    );
+  }
 
   if (mixId) {
     return (
@@ -339,7 +337,6 @@ const Home = () => {
             />
           </ErrorBoundary>
         </Suspense>
-        {studio}
       </div>
     );
   }
@@ -361,7 +358,6 @@ const Home = () => {
             />
           </ErrorBoundary>
         </Suspense>
-        {studio}
       </div>
     );
   }
@@ -382,7 +378,6 @@ const Home = () => {
             />
           </ErrorBoundary>
         </Suspense>
-        {studio}
       </div>
     );
   }
@@ -549,7 +544,6 @@ const Home = () => {
         </aside>
       </main>
 
-      {studio}
       {profileInitialized && (
         <Suspense fallback={null}>
           <ErrorBoundary label="The full profile" onReset={closeProfile}>

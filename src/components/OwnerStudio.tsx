@@ -1,9 +1,7 @@
-import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { BadgeCheck, Camera, Check, CircleAlert, Copy, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, Video, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, BadgeCheck, Camera, Check, ChevronDown, ChevronUp, CircleAlert, Copy, GripVertical, ImagePlus, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, Video } from 'lucide-react';
 import { verifyNep413Signature } from 'near-kit';
 import { useNearWallet } from 'near-connect-hooks';
-import { useDialog } from '@/hooks/useDialog';
 import { useDisplayableMediaUrl } from '@/hooks/useDisplayableMediaUrl';
 import { fetchProfileEventTotals, type ProfileEventDay, type ProfileEventTotals } from '@/lib/profileAnalytics';
 import { loadPublishedProfiles, MAX_URL_LENGTH, profileServiceConfigured, publishValidatorProfile, requestProfileNonce, type ProfileNonceChallenge } from '@/lib/profileRepository';
@@ -13,10 +11,23 @@ import { getPoolOwner, readOnlyNear } from '@/lib/validators';
 import type { ProfileMedia, SavedValidatorProfile } from '@/types';
 
 interface OwnerStudioProps {
-  open: boolean;
-  onClose: () => void;
+  onBack: () => void;
   onSaved: (profile: SavedValidatorProfile) => void;
 }
+
+const MAX_MEDIA = 6;
+
+/**
+ * Marks an internal row drag so the gallery can tell one apart from a file
+ * dragged in from the desktop. Both land on the same elements and mean opposite
+ * things — reorder versus upload — and `dataTransfer` will not reveal a file's
+ * contents until it is dropped, but it always lists its types.
+ */
+const ROW_DRAG_TYPE = 'application/x-nearstake-media-row';
+const DROP_AT_END = 'end';
+
+const dragCarriesFiles = (transfer: DataTransfer | null) => Boolean(transfer && Array.from(transfer.types).includes('Files'));
+const dragCarriesRow = (transfer: DataTransfer | null) => Boolean(transfer && Array.from(transfer.types).includes(ROW_DRAG_TYPE));
 
 // Every field starts empty and prompts through its placeholder. They used to be
 // pre-filled *values*, so an owner who edited the rest of the form published
@@ -57,7 +68,8 @@ const newMediaRow = (media: ProfileMedia = { kind: 'image', url: '' }): MediaRow
   return { ...media, id: mediaRowId };
 };
 
-export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
+export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
+  const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
   const [poolId, setPoolId] = useState('');
   const [ownerId, setOwnerId] = useState('');
   // Reading the owner is not the same as being the owner. The check used to
@@ -83,12 +95,103 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
   // Session nonce for media uploads: issued with the ownership check, validated
   // (not consumed) by every upload, so each byte traces to a pool-bound intent.
   const [sessionNonce, setSessionNonce] = useState<ProfileNonceChallenge>();
-  const [uploadingIndex, setUploadingIndex] = useState<number>();
+  const [uploadingId, setUploadingId] = useState<number>();
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
+  // Reordering and deleting are keyboard operations as much as mouse ones, and
+  // both are silent to a screen reader unless the result is announced.
+  const [galleryNote, setGalleryNote] = useState('');
+  const galleryRef = useRef<HTMLDivElement>(null);
+  // Moving a row also moves the button that was pressed, and a row that lands at
+  // either end has that button disabled out from under the focus. Naming the
+  // control to focus after the list re-renders keeps the keyboard on the item it
+  // is working with instead of dumping it back at the top of the page.
+  const [focusAfterUpdate, setFocusAfterUpdate] = useState<string[]>();
+  // Drag state. `draggingId` is the row being carried, `dropBeforeId` the row it
+  // would land in front of (`END` past the last one). Both are pointer sugar on
+  // top of the move buttons, which stay the keyboard path.
+  const [draggingId, setDraggingId] = useState<number>();
+  const [dropBeforeId, setDropBeforeId] = useState<number | typeof DROP_AT_END>();
+  const [filesOver, setFilesOver] = useState(false);
   const durableProfiles = profileServiceConfigured();
-  const { containerRef, initialFocusRef } = useDialog<HTMLElement>({ open, onClose });
   const shareUrl = poolId && saved ? `${window.location.origin}/validator/${encodeURIComponent(poolId)}` : '';
+
+  // A file dropped anywhere the studio does not handle would otherwise be opened
+  // by the browser, replacing the page and every unsaved field on it. Swallow
+  // those, but only while the studio is mounted.
+  useEffect(() => {
+    const swallow = (event: DragEvent) => {
+      if (!dragCarriesFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      if (event.type === 'drop') setFilesOver(false);
+    };
+    window.addEventListener('dragover', swallow);
+    window.addEventListener('drop', swallow);
+    return () => {
+      window.removeEventListener('dragover', swallow);
+      window.removeEventListener('drop', swallow);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!focusAfterUpdate) return;
+    for (const selector of focusAfterUpdate) {
+      const control = galleryRef.current?.querySelector<HTMLButtonElement | HTMLInputElement>(selector);
+      if (control && !control.disabled) {
+        control.focus();
+        break;
+      }
+    }
+    setFocusAfterUpdate(undefined);
+  }, [focusAfterUpdate, media]);
+
+  /** Swaps a gallery item with its neighbour. Position 1 is the card's cover. */
+  const moveMedia = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= media.length) return;
+    const moved = media[index];
+    setMedia((items) => {
+      const next = [...items];
+      next[index] = next[target];
+      next[target] = moved;
+      return next;
+    });
+    setGalleryNote(`Media moved from position ${index + 1} to position ${target + 1}.`);
+    const wanted = delta === -1 ? 'up' : 'down';
+    setFocusAfterUpdate([`[data-control="move-${wanted}-${moved.id}"]`, `[data-control="move-${wanted === 'up' ? 'down' : 'up'}-${moved.id}"]`]);
+  };
+
+  /** Drops `draggedId` in front of `beforeId`, or at the end. */
+  const dropMediaBefore = (draggedId: number, beforeId: number | typeof DROP_AT_END) => {
+    const from = media.findIndex((item) => item.id === draggedId);
+    if (from < 0) return;
+    const rest = media.filter((item) => item.id !== draggedId);
+    const at = beforeId === DROP_AT_END ? rest.length : rest.findIndex((item) => item.id === beforeId);
+    if (at < 0) return;
+    if (at === from) return;
+    setMedia([...rest.slice(0, at), media[from], ...rest.slice(at)]);
+    setGalleryNote(`Media moved from position ${from + 1} to position ${at + 1}.`);
+    setFocusAfterUpdate([`[data-control="move-down-${draggedId}"]`, `[data-control="move-up-${draggedId}"]`]);
+  };
+
+  const endRowDrag = () => {
+    setDraggingId(undefined);
+    setDropBeforeId(undefined);
+  };
+
+  const removeMedia = (index: number) => {
+    const survivor = media[index + 1] ?? media[index - 1];
+    setMedia((items) => items.filter((_, itemIndex) => itemIndex !== index));
+    setGalleryNote(`Media ${index + 1} removed. ${media.length - 1} left.`);
+    setFocusAfterUpdate([`[data-control="remove-${survivor?.id}"]`, '[data-control="add-media"]']);
+  };
+
+  const addMedia = () => {
+    const row = newMediaRow();
+    setMedia((items) => [...items, row]);
+    setGalleryNote(`Media slot ${media.length + 1} added.`);
+    setFocusAfterUpdate([`[data-control="url-${row.id}"]`]);
+  };
 
   const copyShareLink = async () => {
     if (!shareUrl) return;
@@ -102,9 +205,17 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
     window.setTimeout(() => setLinkCopied(false), 2_000);
   };
 
-  const handleMediaFile = async (index: number, file: File | undefined) => {
+  /**
+   * Uploads into a row addressed by its stable id, never by its index. An upload
+   * is a network round trip, and the gallery can be reordered or have rows
+   * removed while one is in flight — with an index, the finished file would land
+   * on whichever row happens to sit at that position when it returns.
+   */
+  const handleMediaFile = async (rowId: number, file: File | undefined) => {
     if (!file) return;
     setUploadError('');
+    const writeRow = (patch: Partial<ProfileMedia>) =>
+      setMedia((items) => items.map((entry) => (entry.id === rowId ? { ...entry, ...patch } : entry)));
     try {
       if (!ownerId || !poolId) throw new Error('Check your pool first so the upload is attached to it.');
       // Deliberately not written to the row yet. Committing the kind here meant a
@@ -119,20 +230,63 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
             ? 'The profile service did not answer, so uploads are unavailable. Check the pool again once it is back, or paste an HTTPS URL instead.'
             : 'The upload nonce is still loading — try again in a moment, or check the pool again.');
         }
-        setUploadingIndex(index);
+        setUploadingId(rowId);
         setUploadProgress(0);
         const uploaded = await uploadProfileMedia(file, poolId, { nonceId: sessionNonce.nonceId, nonceBase64: sessionNonce.nonceBase64 }, (fraction) => setUploadProgress(fraction));
-        setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, url: uploaded.url, kind: uploaded.kind } : entry)));
+        writeRow({ url: uploaded.url, kind: uploaded.kind });
       } else {
         // No service: the media lives in this browser next to the local profile.
         const url = await putLocalMedia(file, poolId);
-        setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, url, kind } : entry)));
+        writeRow({ url, kind });
       }
+      return true;
     } catch (uploadFailure) {
       setUploadError(uploadFailure instanceof Error ? uploadFailure.message : 'The upload did not complete.');
+      return false;
     } finally {
-      setUploadingIndex(undefined);
+      setUploadingId(undefined);
       setUploadProgress(0);
+    }
+  };
+
+  /**
+   * Files dropped on the gallery, or on one row. Dropping on a row replaces that
+   * row; dropping on the gallery fills the first empty slots and appends the
+   * rest. Uploads run one at a time — there is a single progress readout, and
+   * the service rate-limits uploads per pool.
+   */
+  const acceptDroppedFiles = async (files: File[], targetId?: number) => {
+    if (!files.length) return;
+    const empties = media.filter((item) => !item.url.trim() && item.id !== targetId);
+    const room = MAX_MEDIA - media.length + empties.length + (targetId === undefined ? 0 : 1);
+    const accepted = files.slice(0, Math.max(0, room));
+    if (!accepted.length) {
+      setUploadError(`The gallery is full at ${MAX_MEDIA} items. Remove one before adding another.`);
+      return;
+    }
+
+    // Reserve every destination row up front so the gallery shows where the
+    // files are going while they upload, rather than growing one at a time.
+    const targets: number[] = [];
+    const appended: MediaRow[] = [];
+    for (const [index] of accepted.entries()) {
+      if (index === 0 && targetId !== undefined) targets.push(targetId);
+      else if (empties.length) targets.push(empties.shift()!.id);
+      else {
+        const row = newMediaRow();
+        appended.push(row);
+        targets.push(row.id);
+      }
+    }
+    if (appended.length) setMedia((items) => [...items, ...appended]);
+    setGalleryNote(accepted.length === 1 ? 'Uploading one file.' : `Uploading ${accepted.length} files.`);
+
+    for (const [index, file] of accepted.entries()) {
+      const ok = await handleMediaFile(targets[index], file);
+      if (!ok) break;
+    }
+    if (files.length > accepted.length) {
+      setUploadError(`Only ${accepted.length} of ${files.length} files fit — the gallery holds ${MAX_MEDIA}.`);
     }
   };
 
@@ -296,24 +450,28 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
-          <motion.section ref={containerRef} className="owner-studio" initial={{ opacity: 0, y: 35, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 25, scale: .98 }} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="studio-title">
-            <button ref={initialFocusRef} className="modal-close" type="button" onClick={onClose} aria-label="Close owner studio"><X /></button>
-            <div className="studio-intro">
-              <p className="kicker">For validator owners</p>
-              <h2 id="studio-title">Make your pool<br />impossible to forget.</h2>
-              <p>We read your pool’s owner from mainnet, then ask that account to sign the exact profile payload.</p>
-              <div className="proof-flow">
-                <span>1</span><p><strong>Check pool</strong>Read <code>get_owner_id</code></p>
-                <span>2</span><p><strong>Sign profile</strong>NEP-413, no gas</p>
-                <span>3</span><p><strong>Publish</strong>Verified badge + media</p>
-              </div>
-              <p className="demo-note">{durableProfiles
-                ? 'Durable profile service connected. The server issues one-time nonces and decides which signed profiles and media are published.'
-                : 'Local profile mode: the ownership proof is verified, but the profile only exists in this browser. Configure VITE_PROFILE_API_BASE_URL for durable nonces, moderation, and publication.'}</p>
-            </div>
+    <main className="studio-page">
+      <div className="studio-header">
+        <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
+        <div>
+          <p className="kicker">For validator owners</p>
+          <h1>Make your pool <em>impossible to forget.</em></h1>
+          <p>We read your pool’s owner from mainnet, then ask that account to sign the exact profile payload.</p>
+        </div>
+        <div className="safety-badge"><ShieldCheck size={20} /><span><strong>Self-custodial</strong>NEP-413 signature, no gas, no transaction</span></div>
+      </div>
+
+      <div className="studio-layout">
+        <aside className="studio-rail">
+          <div className="proof-flow">
+            <span>1</span><p><strong>Check pool</strong>Read <code>get_owner_id</code></p>
+            <span>2</span><p><strong>Sign profile</strong>NEP-413, no gas</p>
+            <span>3</span><p><strong>Publish</strong>Verified badge + media</p>
+          </div>
+          <p className="demo-note">{durableProfiles
+            ? 'Durable profile service connected. The server issues one-time nonces and decides which signed profiles and media are published.'
+            : 'Local profile mode: the ownership proof is verified, but the profile only exists in this browser. Configure VITE_PROFILE_API_BASE_URL for durable nonces, moderation, and publication.'}</p>
+        </aside>
 
             <div className="studio-form">
               <label>Staking pool account<div className="inline-field"><input value={poolId} onChange={(event) => { setPoolId(event.target.value); setOwnerId(''); }} placeholder="your-pool.poolv1.near" /><button type="button" onClick={() => void checkOwnership()} disabled={checking} aria-label="Check pool owner" aria-busy={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button></div></label>
@@ -353,13 +511,104 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
               <label>About the operation<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} placeholder="Team, setup, values, community…" rows={3} maxLength={280} /></label>
               <label>One fun fact<input value={fields.funFact} onChange={(event) => setFields({ ...fields, funFact: event.target.value })} placeholder="Our failover node has a better sleep schedule than we do." maxLength={120} /></label>
 
+              <div
+                className={`gallery${filesOver ? ' files-over' : ''}${draggingId === undefined ? '' : ' rows-dragging'}`}
+                ref={galleryRef}
+                data-testid="gallery"
+                onDragEnter={(event) => { if (dragCarriesFiles(event.dataTransfer)) setFilesOver(true); }}
+                onDragOver={(event) => {
+                  if (!dragCarriesFiles(event.dataTransfer)) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'copy';
+                  setFilesOver(true);
+                }}
+                // `dragleave` fires for every child the pointer crosses, so only
+                // the one that actually leaves the gallery counts.
+                onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFilesOver(false); }}
+                onDrop={(event) => {
+                  if (!dragCarriesFiles(event.dataTransfer)) return;
+                  event.preventDefault();
+                  setFilesOver(false);
+                  void acceptDroppedFiles(Array.from(event.dataTransfer.files));
+                }}
+              >
               <div className="gallery-heading">
-                <div><span>Profile gallery</span><small>Up to 6 swipeable photos or videos — upload a file or paste an HTTPS URL</small></div>
-                {media.length < 6 && <button type="button" onClick={() => setMedia((items) => [...items, newMediaRow()])}><Plus size={14} /> Add media</button>}
+                <div><span>Profile gallery</span><small>Up to {MAX_MEDIA} swipeable photos or videos. Drop files here to upload, drag a row by its handle to reorder. Position one is the cover.</small></div>
+                {media.length < MAX_MEDIA && <button type="button" data-control="add-media" onClick={addMedia}><Plus size={14} /> Add media</button>}
               </div>
-              <div className="media-list">
+              <p className="visually-hidden" role="status" aria-live="polite">{galleryNote}</p>
+              {media.length === 0 && (
+                <p className="media-empty"><ImagePlus size={16} /> No media yet. Drop a photo or video here, or add a slot and paste an HTTPS URL. A profile without media still publishes — it just uses the generated card art.</p>
+              )}
+              <ol className="media-list">
                 {media.map((item, index) => (
-                  <div className="media-field" key={item.id}>
+                  <li
+                    className={`media-row${draggingId === item.id ? ' dragging' : ''}${dropBeforeId === item.id ? ' drop-before' : ''}${dropBeforeId === DROP_AT_END && index === media.length - 1 ? ' drop-after' : ''}`}
+                    key={item.id}
+                    onDragOver={(event) => {
+                      if (dragCarriesFiles(event.dataTransfer)) return;
+                      if (!dragCarriesRow(event.dataTransfer) || draggingId === undefined) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = 'move';
+                      // Past the midpoint means "after this row", which is the
+                      // same as "before the next one".
+                      const box = event.currentTarget.getBoundingClientRect();
+                      const after = event.clientY > box.top + box.height / 2;
+                      setDropBeforeId(after ? (media[index + 1]?.id ?? DROP_AT_END) : item.id);
+                    }}
+                    onDrop={(event) => {
+                      if (dragCarriesFiles(event.dataTransfer)) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setFilesOver(false);
+                        void acceptDroppedFiles(Array.from(event.dataTransfer.files), item.id);
+                        return;
+                      }
+                      if (!dragCarriesRow(event.dataTransfer)) return;
+                      event.preventDefault();
+                      const dragged = Number(event.dataTransfer.getData(ROW_DRAG_TYPE));
+                      if (dragged && dropBeforeId !== undefined) dropMediaBefore(dragged, dropBeforeId);
+                      endRowDrag();
+                    }}
+                  >
+                    <div className="media-thumb">
+                      {item.url && (item.url.startsWith('https://') || item.url.startsWith('idb://'))
+                        ? <MediaPreview item={item} index={index} />
+                        : <span className="media-thumb-empty">{index + 1}</span>}
+                    </div>
+                    <div className="media-row-body">
+                      <div className="media-row-head">
+                        {/*
+                          Only the handle is draggable. Making the whole row
+                          draggable would fight the text inputs inside it —
+                          selecting a URL would start a reorder instead. The drag
+                          image is still the whole row, so what moves under the
+                          cursor is what the owner is rearranging.
+                        */}
+                        <span
+                          className="media-grip"
+                          draggable
+                          aria-hidden="true"
+                          data-control={`grip-${item.id}`}
+                          onDragStart={(event) => {
+                            event.dataTransfer.effectAllowed = 'move';
+                            event.dataTransfer.setData(ROW_DRAG_TYPE, String(item.id));
+                            const row = event.currentTarget.closest('.media-row');
+                            if (row) event.dataTransfer.setDragImage?.(row, 20, 20);
+                            setDraggingId(item.id);
+                            // A row drag is not a file drag; drop the upload
+                            // highlight if one was left showing.
+                            setFilesOver(false);
+                          }}
+                          onDragEnd={endRowDrag}
+                        ><GripVertical size={15} /></span>
+                        <span className="media-position">{index === 0 ? 'Cover' : `Position ${index + 1}`}</span>
+                        <div className="media-order">
+                          <button type="button" data-control={`move-up-${item.id}`} disabled={index === 0} onClick={() => moveMedia(index, -1)} aria-label={`Move media ${index + 1} earlier`}><ChevronUp size={15} /></button>
+                          <button type="button" data-control={`move-down-${item.id}`} disabled={index === media.length - 1} onClick={() => moveMedia(index, 1)} aria-label={`Move media ${index + 1} later`}><ChevronDown size={15} /></button>
+                          <button className="remove-media" type="button" data-control={`remove-${item.id}`} onClick={() => removeMedia(index)} aria-label={`Remove media ${index + 1}`}><Trash2 size={15} /></button>
+                        </div>
+                      </div>
                     <div className="media-kind">
                       <button className={item.kind === 'image' ? 'active' : ''} type="button" aria-pressed={item.kind === 'image'} onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'image' } : entry))}><Camera size={15} /> Photo</button>
                       <button className={item.kind === 'video' ? 'active' : ''} type="button" aria-pressed={item.kind === 'video'} onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'video' } : entry))}><Video size={15} /> Video</button>
@@ -372,37 +621,28 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                         and Space, and `aria-label` holds the name steady while
                         the visible text counts up through the upload.
                       */}
-                      <label className={`media-upload${uploadingIndex === index ? ' busy' : ''}`}>
+                      <label className={`media-upload${uploadingId === item.id ? ' busy' : ''}`}>
                         <input
                           type="file"
                           className="visually-hidden"
                           aria-label={`Upload media ${index + 1}`}
-                          aria-busy={uploadingIndex === index}
+                          aria-busy={uploadingId === item.id}
                           accept={item.kind === 'video' ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp,image/gif'}
                           onChange={(event) => {
-                            void handleMediaFile(index, event.target.files?.[0]);
+                            void handleMediaFile(item.id, event.target.files?.[0]);
                             event.target.value = '';
                           }}
                         />
-                        {uploadingIndex === index ? <><LoaderCircle className="spin" size={13} /> {Math.round(uploadProgress * 100)}%</> : <><Upload size={13} /> Upload</>}
+                        {uploadingId === item.id ? <><LoaderCircle className="spin" size={13} /> {Math.round(uploadProgress * 100)}%</> : <><Upload size={13} /> Upload</>}
                       </label>
                     </div>
-                    <input aria-label={`Profile media URL ${index + 1}`} maxLength={MAX_URL_LENGTH} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
-                    {media.length > 1 && <button className="remove-media" type="button" onClick={() => setMedia((items) => items.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove media ${index + 1}`}><Trash2 size={15} /></button>}
-                  </div>
+                      <input data-control={`url-${item.id}`} aria-label={`Profile media URL ${index + 1}`} maxLength={MAX_URL_LENGTH} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
+                    </div>
+                  </li>
                 ))}
+              </ol>
               </div>
               {uploadError && <div className="studio-error" role="alert">{uploadError}</div>}
-
-              {media.some((item) => item.url && (item.url.startsWith('https://') || item.url.startsWith('idb://'))) && (
-                <div className="media-previews">
-                  {media.filter((item) => item.url && (item.url.startsWith('https://') || item.url.startsWith('idb://'))).map((item, index) => (
-                    <div className="media-preview" key={`${item.url}-${index}`}>
-                      <MediaPreview item={item} index={index} />
-                    </div>
-                  ))}
-                </div>
-              )}
 
               {error && <div className="studio-error" role="alert">{error}</div>}
               {saved && <div className="studio-success"><BadgeCheck size={18} /> {durableProfiles ? 'Signed profile published by the profile service.' : 'Signed profile saved to this browser.'}</div>}
@@ -420,10 +660,8 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                 {signing ? <><LoaderCircle className="spin" size={18} /> Verifying signature…</> : <><ShieldCheck size={18} /> {signedAccountId ? 'Prove ownership & save' : 'Connect owner wallet'}</>}
               </button>
             </div>
-          </motion.section>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      </div>
+    </main>
   );
 }
 
