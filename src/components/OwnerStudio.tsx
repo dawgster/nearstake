@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BadgeCheck, Camera, Check, CircleAlert, Copy, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, Video, X } from 'lucide-react';
 import { verifyNep413Signature } from 'near-kit';
@@ -6,7 +6,7 @@ import { useNearWallet } from 'near-connect-hooks';
 import { useDialog } from '@/hooks/useDialog';
 import { useDisplayableMediaUrl } from '@/hooks/useDisplayableMediaUrl';
 import { fetchProfileEventTotals, type ProfileEventDay, type ProfileEventTotals } from '@/lib/profileAnalytics';
-import { loadPublishedProfiles, profileServiceConfigured, publishValidatorProfile, requestProfileNonce, type ProfileNonceChallenge } from '@/lib/profileRepository';
+import { loadPublishedProfiles, MAX_URL_LENGTH, profileServiceConfigured, publishValidatorProfile, requestProfileNonce, type ProfileNonceChallenge } from '@/lib/profileRepository';
 import { putLocalMedia } from '@/lib/localMedia';
 import { uploadProfileMedia, validateMediaFile } from '@/lib/mediaUpload';
 import { getPoolOwner, readOnlyNear } from '@/lib/validators';
@@ -18,12 +18,32 @@ interface OwnerStudioProps {
   onSaved: (profile: SavedValidatorProfile) => void;
 }
 
+// Every field starts empty and prompts through its placeholder. They used to be
+// pre-filled *values*, so an owner who edited the rest of the form published
+// "Tell delegators what makes your pool worth a right swipe." as their public
+// tagline. A blank field is not a hole: `toProfile` falls back to the generated
+// copy in `data/profileCopy` for anything the owner leaves empty.
 const initialFields = {
-  title: 'The independent operator',
-  tagline: 'Tell delegators what makes your pool worth a right swipe.',
+  title: '',
+  tagline: '',
   bio: '',
   funFact: '',
 };
+
+/**
+ * Turns an RPC failure into something a pool operator can act on. `getPoolOwner`
+ * rejects with whatever the node said, which is Rust: entering your own account
+ * id instead of your pool's produced "wasm execution failed with error:
+ * CompilationError(CodeDoesNotExist { account_id: … })".
+ */
+function poolCheckMessage(error: unknown, poolId: string) {
+  const raw = error instanceof Error ? error.message : '';
+  if (/does not exist/i.test(raw)) return `${poolId} does not exist on mainnet. Check the spelling.`;
+  if (/CodeDoesNotExist/i.test(raw)) return `${poolId} has no contract deployed, so it is not a staking pool. Enter the pool account itself, such as your-pool.poolv1.near, rather than the account that owns it.`;
+  if (/MethodNotFound|MethodResolveError/i.test(raw)) return `${poolId} is a contract, but it has no get_owner_id method, so it is not a standard staking pool.`;
+  if (/timed out|timeout/i.test(raw)) return `Reading ${poolId} timed out. Mainnet may be busy — try again in a moment.`;
+  return `Could not read ${poolId} as a staking pool contract.`;
+}
 
 // Rows carry a stable id so switching a row between Photo and Video does not
 // change its React key, remount the field and drop the user's focus mid-entry.
@@ -54,6 +74,12 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
   const [linkCopied, setLinkCopied] = useState(false);
   const [loadedExisting, setLoadedExisting] = useState(false);
   const [eventTotals, setEventTotals] = useState<ProfileEventTotals>();
+  // Each of the three service reads below used to fail into a message that read
+  // like a healthy empty state: "no reach numbers yet" for a service that never
+  // answered, a form quietly showing defaults instead of the profile the owner
+  // has already published, and an upload nonce "still loading" that never
+  // arrives. Remember which ones failed so the studio can say so instead.
+  const [serviceFailures, setServiceFailures] = useState({ reach: false, profile: false, nonce: false });
   // Session nonce for media uploads: issued with the ownership check, validated
   // (not consumed) by every upload, so each byte traces to a pool-bound intent.
   const [sessionNonce, setSessionNonce] = useState<ProfileNonceChallenge>();
@@ -81,11 +107,18 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
     setUploadError('');
     try {
       if (!ownerId || !poolId) throw new Error('Check your pool first so the upload is attached to it.');
+      // Deliberately not written to the row yet. Committing the kind here meant a
+      // rejected video left the row typed Video while it still held the previous
+      // photo's URL, and that mismatch was publishable: the gallery then rendered
+      // an empty video player where the photo should be.
       const kind = validateMediaFile(file);
-      setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, kind } : entry)));
 
       if (profileServiceConfigured()) {
-        if (!sessionNonce?.nonceId) throw new Error('The upload nonce is still loading — try again in a moment, or check the pool again.');
+        if (!sessionNonce?.nonceId) {
+          throw new Error(serviceFailures.nonce
+            ? 'The profile service did not answer, so uploads are unavailable. Check the pool again once it is back, or paste an HTTPS URL instead.'
+            : 'The upload nonce is still loading — try again in a moment, or check the pool again.');
+        }
         setUploadingIndex(index);
         setUploadProgress(0);
         const uploaded = await uploadProfileMedia(file, poolId, { nonceId: sessionNonce.nonceId, nonceBase64: sessionNonce.nonceBase64 }, (fraction) => setUploadProgress(fraction));
@@ -93,7 +126,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
       } else {
         // No service: the media lives in this browser next to the local profile.
         const url = await putLocalMedia(file, poolId);
-        setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, url } : entry)));
+        setMedia((items) => items.map((entry, itemIndex) => (itemIndex === index ? { ...entry, url, kind } : entry)));
       }
     } catch (uploadFailure) {
       setUploadError(uploadFailure instanceof Error ? uploadFailure.message : 'The upload did not complete.');
@@ -104,15 +137,22 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
   };
 
   const checkOwnership = async () => {
+    const normalized = poolId.trim().toLowerCase();
     setChecking(true);
     setError('');
+    setUploadError('');
     setSaved(false);
     setLoadedExisting(false);
     setEventTotals(undefined);
     setSessionNonce(undefined);
+    setServiceFailures({ reach: false, profile: false, nonce: false });
+    if (!normalized.includes('.')) {
+      setOwnerId('');
+      setError('Enter a complete pool account, such as your-pool.poolv1.near.');
+      setChecking(false);
+      return;
+    }
     try {
-      const normalized = poolId.trim().toLowerCase();
-      if (!normalized.includes('.')) throw new Error('Enter a complete pool account, such as your-pool.poolv1.near.');
       const owner = await getPoolOwner(normalized);
       setPoolId(normalized);
       setOwnerId(owner);
@@ -120,19 +160,29 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
       // Reach data loads alongside the profile prefill; a failure just means
       // no numbers are shown, never a broken studio.
       if (durableProfiles) {
-        void fetchProfileEventTotals(normalized).then(setEventTotals).catch(() => undefined);
+        void fetchProfileEventTotals(normalized).then(setEventTotals)
+          .catch(() => setServiceFailures((failures) => ({ ...failures, reach: true })));
         // The session nonce gates media uploads; publish requests its own fresh one.
-        void requestProfileNonce(normalized, owner).then(setSessionNonce).catch(() => undefined);
+        void requestProfileNonce(normalized, owner).then(setSessionNonce)
+          .catch(() => setServiceFailures((failures) => ({ ...failures, nonce: true })));
       }
 
       // Pre-fill from the published profile so an update is an edit rather than
       // retyping everything, including up to six media URLs. Raw local media
       // keys stay in the form; only the preview resolves them.
-      const existing = await loadPublishedProfiles({ resolveLocalMedia: false }).then((profiles) => profiles[normalized]).catch(() => undefined);
+      const existing = await loadPublishedProfiles({ resolveLocalMedia: false })
+        .then((profiles) => profiles[normalized])
+        .catch(() => {
+          // Falling back to an empty form silently is the dangerous case: it
+          // looks exactly like a pool that has never published, so the owner
+          // retypes from scratch without knowing their live profile exists.
+          setServiceFailures((failures) => ({ ...failures, profile: true }));
+          return undefined;
+        });
       if (existing) {
         setFields({
-          title: existing.title || initialFields.title,
-          tagline: existing.tagline || initialFields.tagline,
+          title: existing.title,
+          tagline: existing.tagline,
           bio: existing.bio,
           funFact: existing.funFact,
         });
@@ -144,7 +194,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
       }
     } catch (ownershipError) {
       setOwnerId('');
-      setError(ownershipError instanceof Error ? ownershipError.message : 'Could not read this pool contract.');
+      setError(poolCheckMessage(ownershipError, normalized));
     } finally {
       setChecking(false);
     }
@@ -154,6 +204,10 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
 
   const proveAndSave = async () => {
     setError('');
+    // A rejected upload from earlier in the session is history by the time the
+    // owner presses save. Leaving it on screen put a red failure directly above
+    // the green "published" banner.
+    setUploadError('');
     if (!signedAccountId) {
       await signIn();
       return;
@@ -162,16 +216,26 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
       setError(`This pool is owned by ${ownerId}. Connect that account to edit its profile.`);
       return;
     }
-    const profileMedia: ProfileMedia[] = media
-      .filter((item) => item.url.trim())
-      .map((item) => ({ kind: item.kind, url: item.url.trim() }));
+    // Row numbers, not just "a URL": the gallery holds up to six and the owner
+    // otherwise has to guess which one the message is about.
+    const filled = media
+      .map((item, index) => ({ kind: item.kind, url: item.url.trim(), row: index + 1 }))
+      .filter((item) => item.url);
+    const profileMedia: ProfileMedia[] = filled.map(({ kind, url }) => ({ kind, url }));
     // Local `idb://` media is only meaningful without a profile service; the
     // durable service needs real HTTPS URLs it can serve to everyone.
-    const invalidMedia = profileMedia.find((item) => (item.url.startsWith('idb://') ? durableProfiles : !/^https:\/\//i.test(item.url)));
+    const invalidMedia = filled.find((item) => (item.url.startsWith('idb://') ? durableProfiles : !/^https:\/\//i.test(item.url)));
     if (invalidMedia) {
       setError(durableProfiles
-        ? 'Every media URL must use HTTPS when the profile service is connected.'
-        : 'Uploaded media only works in local profile mode. Paste an HTTPS URL for the durable service.');
+        ? `Media ${invalidMedia.row} must use an HTTPS URL when the profile service is connected.`
+        : `Media ${invalidMedia.row}: uploaded media only works in local profile mode. Paste an HTTPS URL for the durable service.`);
+      return;
+    }
+    // Anything longer is dropped when the profile is read back, so it would
+    // publish "successfully" and then render as an empty gallery.
+    const overlongMedia = filled.find((item) => item.url.length > MAX_URL_LENGTH);
+    if (overlongMedia) {
+      setError(`Media ${overlongMedia.row} is ${overlongMedia.url.length} characters. URLs must be ${MAX_URL_LENGTH} characters or fewer.`);
       return;
     }
 
@@ -187,8 +251,22 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
       const params = { message, recipient: challenge.recipient, nonce: challenge.nonce };
       const signature = await signNEP413Message(params);
       if (signature.accountId !== ownerId) throw new Error('The signing account did not match the on-chain pool owner.');
-      const verified = await verifyNep413Signature(signature, params, { near: readOnlyNear });
-      if (!verified) throw new Error('NEAR Kit could not verify this signature against the account’s full-access keys.');
+      // `nonceValidation: 'none'` because the nonce is not ours to interpret.
+      // near-kit's default reads the first 8 bytes as a big-endian millisecond
+      // timestamp and rejects anything outside a five-minute window — a
+      // convention that only holds for nonces near-kit generated itself. The
+      // profile service issues its own, and a random 32-byte nonce decodes to a
+      // timestamp around 10^19 ms, so this call returned false for every profile
+      // ever signed here and told the owner their access keys were at fault.
+      //
+      // Nothing is weakened by opting out: replay and expiry are the service's
+      // job and it does them (single use, bound to this pool and owner,
+      // `NONCE_TTL_MS`), and the server re-verifies the whole payload anyway.
+      // What still runs below is the part this check exists for — that the
+      // signature is valid over these exact bytes, and that the key is a
+      // full-access key on the owner account.
+      const verified = await verifyNep413Signature(signature, params, { near: readOnlyNear, nonceValidation: 'none' });
+      if (!verified) throw new Error(`This signature did not verify. ${signature.publicKey} must be a full-access key on ${ownerId}, and the wallet must sign the exact profile shown here.`);
 
       const draft: SavedValidatorProfile = {
         poolId,
@@ -238,7 +316,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
             </div>
 
             <div className="studio-form">
-              <label>Staking pool account<div className="inline-field"><input value={poolId} onChange={(event) => { setPoolId(event.target.value); setOwnerId(''); }} placeholder="your-pool.poolv1.near" /><button type="button" onClick={() => void checkOwnership()} disabled={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button></div></label>
+              <label>Staking pool account<div className="inline-field"><input value={poolId} onChange={(event) => { setPoolId(event.target.value); setOwnerId(''); }} placeholder="your-pool.poolv1.near" /><button type="button" onClick={() => void checkOwnership()} disabled={checking} aria-label="Check pool owner" aria-busy={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button></div></label>
 
               {ownerId && (ownerMismatch ? (
                 <div className="owner-result mismatch">
@@ -256,16 +334,21 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                       <p><strong>{eventTotals.viewCount}</strong> link views · <strong>{eventTotals.stakeCount}</strong> instant stakes</p>
                       {eventTotals.daily.length > 0 && <ReachChart daily={eventTotals.daily} />}
                     </>
+                  ) : serviceFailures.reach ? (
+                    <p>Reach numbers are unavailable — the profile service did not answer. This says nothing about your traffic.</p>
                   ) : (
                     <p>No reach numbers yet — they appear once the profile service has recorded visits.</p>
                   )}
                 </div>
               )}
               {loadedExisting && <p className="studio-loaded">Loaded this pool’s published profile. Edit anything below, then sign again to replace it.</p>}
+              {serviceFailures.profile && (
+                <p className="studio-loaded warning" role="status">Could not reach the profile service, so any profile you have already published was not loaded. Anything you sign now would replace it — wait until the service answers before saving.</p>
+              )}
 
               <div className="two-fields">
-                <label>Profile headline<input value={fields.title} onChange={(event) => setFields({ ...fields, title: event.target.value })} maxLength={54} /></label>
-                <label>Short tagline<input value={fields.tagline} onChange={(event) => setFields({ ...fields, tagline: event.target.value })} maxLength={96} /></label>
+                <label>Profile headline<input value={fields.title} onChange={(event) => setFields({ ...fields, title: event.target.value })} placeholder="The independent operator" maxLength={54} /></label>
+                <label>Short tagline<input value={fields.tagline} onChange={(event) => setFields({ ...fields, tagline: event.target.value })} placeholder="What makes your pool worth a right swipe?" maxLength={96} /></label>
               </div>
               <label>About the operation<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} placeholder="Team, setup, values, community…" rows={3} maxLength={280} /></label>
               <label>One fun fact<input value={fields.funFact} onChange={(event) => setFields({ ...fields, funFact: event.target.value })} placeholder="Our failover node has a better sleep schedule than we do." maxLength={120} /></label>
@@ -278,12 +361,23 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                 {media.map((item, index) => (
                   <div className="media-field" key={item.id}>
                     <div className="media-kind">
-                      <button className={item.kind === 'image' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'image' } : entry))}><Camera size={15} /> Photo</button>
-                      <button className={item.kind === 'video' ? 'active' : ''} type="button" onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'video' } : entry))}><Video size={15} /> Video</button>
+                      <button className={item.kind === 'image' ? 'active' : ''} type="button" aria-pressed={item.kind === 'image'} onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'image' } : entry))}><Camera size={15} /> Photo</button>
+                      <button className={item.kind === 'video' ? 'active' : ''} type="button" aria-pressed={item.kind === 'video'} onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'video' } : entry))}><Video size={15} /> Video</button>
+                      {/*
+                        The file input is visually hidden rather than `hidden`.
+                        A `hidden` input is `display: none`, so it is not
+                        focusable and neither is its label — which left the only
+                        upload affordance in the studio unreachable by keyboard.
+                        Off-screen but focusable keeps the native picker on Enter
+                        and Space, and `aria-label` holds the name steady while
+                        the visible text counts up through the upload.
+                      */}
                       <label className={`media-upload${uploadingIndex === index ? ' busy' : ''}`}>
                         <input
                           type="file"
-                          hidden
+                          className="visually-hidden"
+                          aria-label={`Upload media ${index + 1}`}
+                          aria-busy={uploadingIndex === index}
                           accept={item.kind === 'video' ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp,image/gif'}
                           onChange={(event) => {
                             void handleMediaFile(index, event.target.files?.[0]);
@@ -293,7 +387,7 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                         {uploadingIndex === index ? <><LoaderCircle className="spin" size={13} /> {Math.round(uploadProgress * 100)}%</> : <><Upload size={13} /> Upload</>}
                       </label>
                     </div>
-                    <input aria-label={`Profile media URL ${index + 1}`} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
+                    <input aria-label={`Profile media URL ${index + 1}`} maxLength={MAX_URL_LENGTH} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
                     {media.length > 1 && <button className="remove-media" type="button" onClick={() => setMedia((items) => items.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove media ${index + 1}`}><Trash2 size={15} /></button>}
                   </div>
                 ))}
@@ -333,18 +427,38 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
   );
 }
 
+/**
+ * A URL that does not load rendered as a plain black tile, which is
+ * indistinguishable from a dark photo — so a typo, an expired link or a host
+ * that blocks hotlinking looked fine right up until the profile was published.
+ */
 function MediaPreview({ item, index }: { item: ProfileMedia; index: number }) {
   const url = useDisplayableMediaUrl(item.url);
+  const [failed, setFailed] = useState(false);
+  // A corrected URL deserves a fresh attempt rather than a stuck error tile.
+  useEffect(() => setFailed(false), [url, item.kind]);
+
+  if (failed) {
+    return (
+      <div className="media-preview-error">
+        <CircleAlert size={16} />
+        <span>Media {index + 1} did not load</span>
+      </div>
+    );
+  }
   return item.kind === 'image'
-    ? <img src={url} alt={`Profile preview ${index + 1}`} />
-    : <video src={url} controls muted />;
+    ? <img src={url} alt={`Profile preview ${index + 1}`} onError={() => setFailed(true)} />
+    : <video src={url} controls muted onError={() => setFailed(true)} />;
 }
 
 /**
  * Daily link views (ink) with instant stakes (tomato) stacked on top, last 14
- * days. Zero-effort bars: a day with nothing still shows its slot, so gaps
- * read as quiet days rather than missing data.
+ * days. A day with nothing still shows its slot, so gaps read as quiet days
+ * rather than missing data — which needs an explicit `EMPTY_SLOT_HEIGHT`,
+ * because a zero-height `rect` draws nothing at all. Before that, a pool with
+ * one busy day rendered as a single bar floating in an empty box.
  */
+const EMPTY_SLOT_HEIGHT = 2;
 function ReachChart({ daily }: { daily: ProfileEventDay[] }) {
   const days = 14;
   const byDate = new Map(daily.map((day) => [day.date, day]));
@@ -364,6 +478,13 @@ function ReachChart({ daily }: { daily: ProfileEventDay[] }) {
         const x = index * slot + (slot - barWidth) / 2;
         const stakeHeight = (day.stake / max) * (height - 6);
         const viewHeight = (day.view / max) * (height - 6);
+        if (day.view + day.stake === 0) {
+          return (
+            <rect key={day.date} x={x} y={height - EMPTY_SLOT_HEIGHT} width={barWidth} height={EMPTY_SLOT_HEIGHT} fill="var(--line)" rx={1}>
+              <title>{`${day.date}: no visits`}</title>
+            </rect>
+          );
+        }
         return (
           <g key={day.date}>
             <rect x={x} y={height - viewHeight} width={barWidth} height={viewHeight} fill="var(--ink)" rx={1.5}>

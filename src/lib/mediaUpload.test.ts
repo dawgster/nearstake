@@ -103,7 +103,7 @@ describe('uploadProfileMedia', () => {
     await expect(pending).rejects.toThrow(/invalid upload response/);
   });
 
-  it('surfaces an HTTP rejection with its status', async () => {
+  it('surfaces an HTTP rejection with its status when the service says nothing', async () => {
     vi.stubEnv('VITE_PROFILE_API_BASE_URL', 'https://profiles.nearstake.test');
     vi.stubGlobal('XMLHttpRequest', FakeXhr as unknown as typeof XMLHttpRequest);
     const { uploadProfileMedia: remoteUpload } = await import('@/lib/mediaUpload');
@@ -113,5 +113,33 @@ describe('uploadProfileMedia', () => {
     FakeXhr.last!.onload?.();
 
     await expect(pending).rejects.toThrow(/HTTP 413/);
+  });
+
+  // A bare "HTTP 415" leaves the owner with nothing to act on; the service
+  // already says exactly what was wrong with the file.
+  it('prefers the service’s own reason over the status code', async () => {
+    vi.stubEnv('VITE_PROFILE_API_BASE_URL', 'https://profiles.nearstake.test');
+    vi.stubGlobal('XMLHttpRequest', FakeXhr as unknown as typeof XMLHttpRequest);
+    const { uploadProfileMedia: remoteUpload } = await import('@/lib/mediaUpload');
+
+    const pending = remoteUpload(pngFile(10), 'a.pool.near', CHALLENGE);
+    FakeXhr.last!.status = 415;
+    FakeXhr.last!.response = { error: 'Unsupported file type (validated by content, not by filename).' };
+    FakeXhr.last!.onload?.();
+
+    await expect(pending).rejects.toThrow(/validated by content, not by filename/);
+  });
+
+  it('falls back to the status when the service sends a blank reason', async () => {
+    vi.stubEnv('VITE_PROFILE_API_BASE_URL', 'https://profiles.nearstake.test');
+    vi.stubGlobal('XMLHttpRequest', FakeXhr as unknown as typeof XMLHttpRequest);
+    const { uploadProfileMedia: remoteUpload } = await import('@/lib/mediaUpload');
+
+    const pending = remoteUpload(pngFile(10), 'a.pool.near', CHALLENGE);
+    FakeXhr.last!.status = 403;
+    FakeXhr.last!.response = { error: '   ' };
+    FakeXhr.last!.onload?.();
+
+    await expect(pending).rejects.toThrow(/HTTP 403/);
   });
 });

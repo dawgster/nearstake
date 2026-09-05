@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JsonStore } from './store.mjs';
-import { verifyNep413Signature } from './nep413.mjs';
+import { timestampedNonce, verifyNep413Signature } from './nep413.mjs';
 import { HistoryIndex } from './history.mjs';
 import { renderMixCard } from './og.mjs';
 import { configurePush, notifyFeeChanges, pushConfigured, pushPublicKey } from './push.mjs';
@@ -14,7 +14,12 @@ const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const MEDIA_DIR = process.env.MEDIA_DIR || path.join(DATA_DIR, 'media');
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || '*').split(',').map((origin) => origin.trim());
-const RPC_URL = process.env.RPC_URL || 'https://rpc.mainnet.near.org';
+// Explicitly NOT `rpc.mainnet.near.org`: that endpoint is deprecated and answers
+// every request with HTTP 429. On that default `getPoolOwnerId` throws for every
+// pool, so the publish route rejected each correctly signed profile with "could
+// not be verified on-chain", and the history poller indexed nothing. The app
+// uses the same host (`src/config.ts` MAINNET_RPC_URL).
+const RPC_URL = process.env.RPC_URL || 'https://free.rpc.fastnear.com';
 const RECIPIENT = process.env.RECIPIENT || 'nearstake.date';
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
 const NONCE_TTL_MS = Number(process.env.NONCE_TTL_MS || 10 * 60 * 1000);
@@ -23,6 +28,8 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 const FIELD_LIMITS = { title: 54, tagline: 96, bio: 280, funFact: 120 };
 const MAX_MEDIA_ITEMS = 6;
+// Mirrors `MAX_URL_LENGTH` in the browser's `profileRepository`.
+const MAX_MEDIA_URL_LENGTH = 2048;
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 const state = new JsonStore(path.join(DATA_DIR, 'state.json'), { nonces: {}, profiles: {}, events: {}, mixes: {}, pushSubscriptions: {} });
@@ -129,7 +136,7 @@ app.post('/v1/profile-nonces', express.json(), rateLimit('nonce', 30, 60 * 60 * 
     response.status(400).json({ error: 'poolId and ownerId must be valid NEAR account ids.' });
     return;
   }
-  const nonce = randomBytes(32);
+  const nonce = timestampedNonce();
   const nonceId = randomUUID();
   const expiresAt = new Date(Date.now() + NONCE_TTL_MS).toISOString();
   state.set(`nonces.${nonceId}`, { nonceBase64: nonce.toString('base64'), poolId, ownerId, recipient: RECIPIENT, expiresAt });
@@ -162,6 +169,9 @@ function validateProfilePayload(profile, { allowLocalHttp = false } = {}) {
     const url = item?.url;
     const acceptable = typeof url === 'string' && (url.startsWith('https://') || (allowLocalHttp && /^http:\/\/(localhost|127\.0\.0\.1):/.test(url)));
     if (!acceptable) return 'every media URL must be HTTPS.';
+    // The browser drops URLs over this length when it reads profiles back, so a
+    // longer one would publish successfully and then render as nothing at all.
+    if (url.length > MAX_MEDIA_URL_LENGTH) return `every media URL must be at most ${MAX_MEDIA_URL_LENGTH} characters.`;
     if (typeof item.kind !== 'string' || !['image', 'video'].includes(item.kind)) return 'media kind must be image or video.';
   }
   if (typeof profile.signature !== 'string' || typeof profile.publicKey !== 'string') return 'profile must carry the NEP-413 signature and publicKey.';
@@ -230,13 +240,22 @@ app.post('/v1/validator-profiles', rateLimit('publish', 20, 60 * 60 * 1000), asy
       return;
     }
 
-    const signatureValid = verifyNep413Signature({
-      message,
-      recipient,
-      nonceBytes: Buffer.from(nonceBase64, 'base64'),
-      signature: profile.signature,
-      publicKey: profile.publicKey,
-    });
+    // A malformed signature or public key makes the ed25519 primitives throw
+    // ("bad signature size"), which the outer catch would turn into a 500 with
+    // an internal message. Unverifiable input is a rejected claim, not a server
+    // fault, so it gets the same 403 as a signature that simply does not match.
+    let signatureValid = false;
+    try {
+      signatureValid = verifyNep413Signature({
+        message,
+        recipient,
+        nonceBytes: Buffer.from(nonceBase64, 'base64'),
+        signature: profile.signature,
+        publicKey: profile.publicKey,
+      });
+    } catch {
+      signatureValid = false;
+    }
     if (!signatureValid) {
       response.status(403).json({ error: 'The NEP-413 signature did not verify against the owner account.' });
       return;
@@ -383,6 +402,14 @@ app.post('/v1/profile-events', rateLimit('event', 240, 60 * 1000), (request, res
   }
   if (!EVENT_KINDS.has(kind)) {
     response.status(400).json({ error: 'kind must be view or stake.' });
+    return;
+  }
+  // Only pools with an approved profile have an owner who will ever read these
+  // numbers. Without this, anyone could mint counter rows for accounts that do
+  // not exist, and `state.json` would grow without bound. The client ignores
+  // every response, so this costs nothing on the happy path.
+  if (state.get(`profiles.${poolId}`)?.status !== 'approved') {
+    response.status(404).json({ error: 'No published profile for this pool.' });
     return;
   }
   const key = `events.${poolId}`;
