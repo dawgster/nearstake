@@ -89,6 +89,8 @@ beforeEach(() => {
   });
   vi.mocked(publishValidatorProfile).mockImplementation(async ({ profile }) =>
     ({ profile: { ...profile, publication: 'remote' as const }, storage: 'remote' as const }));
+  vi.mocked(uploadProfileMedia).mockImplementation(async (file) =>
+    ({ url: `https://cdn.example/${file.name}`, kind: file.type.startsWith('video') ? 'video' : 'image', sizeBytes: file.size }));
 });
 
 describe('OwnerStudio publication', () => {
@@ -356,5 +358,179 @@ describe('OwnerStudio as a page', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /back to discovery/i }));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * jsdom has no DataTransfer, and the studio reads `types` to tell a file drag
+ * from a row drag. This is the smallest thing that behaves like one.
+ */
+function dataTransfer({ files = [] as File[], row }: { files?: File[]; row?: number } = {}) {
+  const data = new Map<string, string>();
+  if (row !== undefined) data.set('application/x-nearstake-media-row', String(row));
+  return {
+    files,
+    // A getter, not a snapshot: `dragstart` calls `setData`, and every handler
+    // after it decides what the drag is by reading `types`.
+    get types() { return [...(files.length ? ['Files'] : []), ...data.keys()]; },
+    getData: (type: string) => data.get(type) ?? '',
+    setData: (type: string, value: string) => { data.set(type, value); },
+    setDragImage: () => undefined,
+    dropEffect: 'none',
+    effectAllowed: 'none',
+  } as unknown as DataTransfer;
+}
+
+const png = (name: string) => new File([new Uint8Array(8)], name, { type: 'image/png' });
+const rows = () => Array.from(document.querySelectorAll<HTMLElement>('.media-row'));
+
+/**
+ * `fireEvent.dragOver` builds a plain Event in jsdom, which drops `clientY` —
+ * and the pointer's height inside the row is what decides whether the drop lands
+ * before it or after. A MouseEvent carries the coordinate properly.
+ */
+function dragOverAt(row: HTMLElement, transfer: DataTransfer, clientY: number) {
+  const event = new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY });
+  Object.defineProperty(event, 'dataTransfer', { value: transfer });
+  fireEvent(row, event);
+}
+
+/** jsdom measures everything as zero, so give the rows a real box to aim at. */
+function stubRowBoxes() {
+  rows().forEach((row, index) => {
+    row.getBoundingClientRect = () => ({
+      top: index * 100, bottom: index * 100 + 100, height: 100,
+      left: 0, right: 0, width: 0, x: 0, y: index * 100, toJSON: () => undefined,
+    }) as DOMRect;
+  });
+}
+
+describe('OwnerStudio drag and drop uploads', () => {
+  it('uploads files dropped on the gallery', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+
+    fireEvent.drop(screen.getByTestId('gallery'), { dataTransfer: dataTransfer({ files: [png('one.png'), png('two.png')] }) });
+
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://cdn.example/one.png', 'https://cdn.example/two.png']));
+  });
+
+  // The first file lands in the empty starting row rather than pushing it down.
+  it('fills empty slots before appending new ones', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+    await user.type(screen.getByLabelText('Profile media URL 1'), 'https://kept.example/a.png');
+    await user.click(screen.getByRole('button', { name: /add media/i }));
+
+    fireEvent.drop(screen.getByTestId('gallery'), { dataTransfer: dataTransfer({ files: [png('dropped.png')] }) });
+
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://kept.example/a.png', 'https://cdn.example/dropped.png']));
+  });
+
+  it('replaces the row a file is dropped on', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+    await user.type(screen.getByLabelText('Profile media URL 1'), 'https://old.example/a.png');
+    await user.click(screen.getByRole('button', { name: /add media/i }));
+    await user.type(screen.getByLabelText('Profile media URL 2'), 'https://kept.example/b.png');
+
+    fireEvent.drop(rows()[0], { dataTransfer: dataTransfer({ files: [png('new.png')] }) });
+
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://cdn.example/new.png', 'https://kept.example/b.png']));
+  });
+
+  it('takes what fits and says how many were left out', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+
+    fireEvent.drop(screen.getByTestId('gallery'), {
+      dataTransfer: dataTransfer({ files: Array.from({ length: 8 }, (_, index) => png(`f${index}.png`)) }),
+    });
+
+    await waitFor(() => expect(galleryUrls()).toHaveLength(6));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Only 6 of 8 files fit/);
+  });
+});
+
+describe('OwnerStudio drag and drop ordering', () => {
+  async function threeRows(user: ReturnType<typeof userEvent.setup>) {
+    open();
+    for (const [index, url] of ['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png'].entries()) {
+      if (index > 0) await user.click(screen.getByRole('button', { name: /add media/i }));
+      await user.type(screen.getByLabelText(`Profile media URL ${index + 1}`), url);
+    }
+    stubRowBoxes();
+  }
+
+  it('drops a row in front of the one it is released on', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(rows()[2].querySelector('.media-grip')!, { dataTransfer: transfer });
+    // Above the first row's midpoint: insert before it.
+    dragOverAt(rows()[0], transfer, 20);
+    fireEvent.drop(rows()[0], { dataTransfer: transfer });
+
+    expect(galleryUrls()).toEqual(['https://c.example/3.png', 'https://a.example/1.png', 'https://b.example/2.png']);
+  });
+
+  it('drops a row after the one it is released on when released past its middle', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(rows()[0].querySelector('.media-grip')!, { dataTransfer: transfer });
+    // Row 3 spans 200-300, so 280 is past its midpoint: land at the end.
+    dragOverAt(rows()[2], transfer, 280);
+    fireEvent.drop(rows()[2], { dataTransfer: transfer });
+
+    expect(galleryUrls()).toEqual(['https://b.example/2.png', 'https://c.example/3.png', 'https://a.example/1.png']);
+  });
+
+  it('leaves the order alone when a row is dropped back where it started', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(rows()[1].querySelector('.media-grip')!, { dataTransfer: transfer });
+    dragOverAt(rows()[1], transfer, 120);
+    fireEvent.drop(rows()[1], { dataTransfer: transfer });
+
+    expect(galleryUrls()).toEqual(['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png']);
+  });
+
+  it('shows where the row would land while it is being dragged', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(rows()[2].querySelector('.media-grip')!, { dataTransfer: transfer });
+    expect(rows()[2]).toHaveClass('dragging');
+
+    dragOverAt(rows()[0], transfer, 20);
+    expect(rows()[0]).toHaveClass('drop-before');
+
+    // Past the last row's midpoint the marker moves to its trailing edge.
+    dragOverAt(rows()[2], transfer, 280);
+    expect(rows()[2]).toHaveClass('drop-after');
+
+    fireEvent.dragEnd(rows()[2].querySelector('.media-grip')!, { dataTransfer: transfer });
+    expect(document.querySelectorAll('.media-row.dragging, .media-row.drop-before, .media-row.drop-after')).toHaveLength(0);
+  });
+
+  // Both gestures land on the same elements and mean opposite things.
+  it('does not reorder when the drag is carrying files', async () => {
+    const user = userEvent.setup();
+    await threeRows(user);
+
+    dragOverAt(rows()[0], dataTransfer({ files: [png('x.png')] }), 20);
+
+    expect(document.querySelectorAll('.media-row.drop-before')).toHaveLength(0);
+    expect(galleryUrls()).toEqual(['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png']);
   });
 });
