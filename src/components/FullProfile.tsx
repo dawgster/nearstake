@@ -26,6 +26,32 @@ interface DisplayMedia extends ProfileMedia {
   position?: number;
 }
 
+/**
+ * The epoch duties this validator was actually assigned, in the order the
+ * protocol hands them out. A duty with nothing expected is not a zero score, it
+ * is a job this validator does not have, so it is left out rather than printed
+ * as "0 / 0". Every validator has at least one, since a validator with no
+ * expected duties at all is not in the active set.
+ */
+function productionDuties(validator: ValidatorProfile) {
+  return [
+    { noun: 'Blocks', label: 'Blocks this epoch', produced: validator.blocksProduced, expected: validator.blocksExpected },
+    { noun: 'chunks', label: 'Chunks this epoch', produced: validator.chunksProduced, expected: validator.chunksExpected },
+    { noun: 'endorsements', label: 'Endorsements this epoch', produced: validator.endorsementsProduced, expected: validator.endorsementsExpected },
+  ].filter((duty) => duty.expected > 0);
+}
+
+/**
+ * Names the duties the percentage above actually counts. It read "Blocks +
+ * chunks produced" for every validator, including the endorsement-only pools
+ * that make up most of the network and have no blocks or chunks at all.
+ */
+function performanceCaption(validator: ValidatorProfile) {
+  const nouns = productionDuties(validator).map((duty) => duty.noun);
+  if (!nouns.length) return 'Assigned duties produced';
+  return `${nouns[0][0].toUpperCase()}${nouns[0].slice(1)}${nouns.slice(1).map((noun) => ` + ${noun}`).join('')} produced`;
+}
+
 export function FullProfile({ validator, shared, onClose, onDecision }: FullProfileProps) {
   const [mediaIndex, setMediaIndex] = useState(0);
   const { byPoolId: feeChangeMap } = useFeeChanges();
@@ -194,7 +220,7 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
                     </small>
                   )}
                 </div>
-                <div><span>Epoch performance</span><strong>{validator.uptime.toFixed(2)}%</strong><small>Blocks + chunks produced</small></div>
+                <div><span>Epoch performance</span><strong>{validator.uptime.toFixed(2)}%</strong><small>{performanceCaption(validator)}</small></div>
               </div>
 
               {/* On a shared visit the stake panel is the point of the page —
@@ -206,9 +232,16 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
                 <div className="story-section"><span>Fun fact</span><p>{validator.funFact}</p></div>
                 <div className="story-section"><span>Good match for</span><p>{validator.idealDelegator}</p></div>
               </div>
+              {/*
+                Only the duties this validator was actually assigned. A pool that
+                only endorses has zero expected blocks and zero expected chunks,
+                so listing them printed "0 / 0" twice and hid the 26,000
+                endorsements the epoch-performance percentage came from.
+              */}
               <div className="production-grid">
-                <div><span>Blocks this epoch</span><strong>{validator.blocksProduced.toLocaleString()} <em>/ {validator.blocksExpected.toLocaleString()}</em></strong></div>
-                <div><span>Chunks this epoch</span><strong>{validator.chunksProduced.toLocaleString()} <em>/ {validator.chunksExpected.toLocaleString()}</em></strong></div>
+                {productionDuties(validator).map((duty) => (
+                  <div key={duty.label}><span>{duty.label}</span><strong>{duty.produced.toLocaleString()} <em>/ {duty.expected.toLocaleString()}</em></strong></div>
+                ))}
               </div>
 
               <div className="epoch-scorecard">

@@ -192,9 +192,17 @@ const Home = () => {
   }, []);
 
   // Loads the visible card and the one behind it, so the fee is already there
-  // by the time the next card is the one being decided on.
+  // by the time the next card is the one being decided on — plus whichever
+  // profile is open.
+  //
+  // That last one is not a nicety. `fetchSharedValidator` loads metadata, but it
+  // only runs for validators the deck does not already hold, so every shared
+  // /validator/:id link to an in-deck pool rendered "FEE —" and "EST. NET APY —"
+  // for as long as the visitor stayed on it. Those are the two numbers the link
+  // exists to show, and the owner sending it had no way to tell.
   useEffect(() => {
-    const pending = [currentValidator, nextValidator].filter(
+    const openProfile = selectedProfile ? validatorsById.get(selectedProfile) : undefined;
+    const pending = [currentValidator, nextValidator, openProfile].filter(
       (validator): validator is ValidatorProfile => Boolean(validator) && !validator?.ownerId,
     );
     if (!pending.length) return undefined;
@@ -216,19 +224,26 @@ const Home = () => {
             return {
               ...current,
               validators: current.validators.filter((validator) => validator.accountId !== target.accountId),
+              creatorValidator: current.creatorValidator?.accountId === target.accountId ? undefined : current.creatorValidator,
             };
           }
+          // The creator pool is held in its own slot and shadows the deck entry
+          // in `validatorsById`, so patching only `validators` left it without a
+          // fee for the whole session — including on its own /validator/:id page.
           return {
             ...current,
             validators: current.validators.map((validator) => (
               validator.accountId === target.accountId ? { ...validator, ...metadata } : validator
             )),
+            creatorValidator: current.creatorValidator?.accountId === target.accountId
+              ? { ...current.creatorValidator, ...metadata }
+              : current.creatorValidator,
           };
         });
       }).catch(() => undefined);
     });
     return () => { cancelled = true; };
-  }, [currentValidator, nextValidator]);
+  }, [currentValidator, nextValidator, selectedProfile, validatorsById]);
 
   const swipe = useCallback((direction: SwipeDirection) => {
     if (!currentValidator) return;

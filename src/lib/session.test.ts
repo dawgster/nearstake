@@ -5,7 +5,7 @@ import type { ValidatorProfile } from '@/types';
 
 const validator = (accountId: string): ValidatorProfile => ({
   accountId, stakeYocto: '100', stakeBand: 'emerging', rank: 1, uptime: 99,
-  blocksProduced: 1, blocksExpected: 1, chunksProduced: 1, chunksExpected: 1,
+  blocksProduced: 1, blocksExpected: 1, chunksProduced: 1, chunksExpected: 1, endorsementsProduced: 1, endorsementsExpected: 1,
   title: '', tagline: '', bio: '', funFact: '', idealDelegator: '', accent: 'tomato', imagePosition: 0,
 });
 

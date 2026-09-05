@@ -23,7 +23,7 @@ vi.mock('@/lib/validators', () => ({
 const validator = (accountId: string, stakeSharePercent = 1): ValidatorProfile => ({
   accountId, stakeYocto: '1000000000000000000000000000', stakeSharePercent,
   stakeBand: 'emerging', rank: 20, uptime: 99.5,
-  blocksProduced: 10, blocksExpected: 10, chunksProduced: 10, chunksExpected: 10,
+  blocksProduced: 10, blocksExpected: 10, chunksProduced: 10, chunksExpected: 10, endorsementsProduced: 10, endorsementsExpected: 10,
   title: 'The steady hand', tagline: 'steady', bio: '', funFact: '', idealDelegator: '',
   accent: 'tomato', imagePosition: 0,
 });

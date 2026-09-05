@@ -26,6 +26,15 @@ export interface ValidatorProfile {
   blocksExpected: number;
   chunksProduced: number;
   chunksExpected: number;
+  /**
+   * Most of the network only endorses: zero expected blocks *and* zero expected
+   * chunks, with tens of thousands of expected endorsements. `performancePercent`
+   * has always counted them, so the headline percentage was right while the
+   * profile listed two rows of "0 / 0" and never showed the duty the number
+   * actually came from.
+   */
+  endorsementsProduced: number;
+  endorsementsExpected: number;
   title: string;
   tagline: string;
   bio: string;
