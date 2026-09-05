@@ -40,7 +40,10 @@ vi.mock('@/lib/mediaUpload', async (importOriginal) => ({
   uploadProfileMedia: vi.fn(),
 }));
 
-vi.mock('@/lib/localMedia', () => ({ putLocalMedia: vi.fn(async () => 'idb://local') }));
+vi.mock('@/lib/localMedia', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/localMedia')>()),
+  putLocalMedia: vi.fn(async () => 'idb://local'),
+}));
 vi.mock('@/hooks/useDisplayableMediaUrl', () => ({ useDisplayableMediaUrl: (url: string) => url }));
 
 /**
@@ -71,8 +74,23 @@ async function openAndCheck(user: ReturnType<typeof userEvent.setup>, pool = POO
   await user.click(screen.getByRole('button', { name: /check pool owner/i }));
 }
 
-/** The gallery in document order: what the owner has actually arranged. */
-const galleryUrls = () => screen.getAllByLabelText(/^Profile media URL/).map((input) => (input as HTMLInputElement).value);
+/** Check the pool, then sign for the editor — the state most tests start from. */
+async function openEditor(user: ReturnType<typeof userEvent.setup>, pool = POOL) {
+  await openAndCheck(user, pool);
+  await screen.findByText(OWNER);
+  await user.click(screen.getByRole('button', { name: /sign to open the editor/i }));
+  await screen.findByText(/Profile gallery/i);
+}
+
+/**
+ * The gallery in document order: what the owner has actually arranged. An
+ * uploaded row shows a chip rather than an editable field, and keeps its URL in
+ * the title — the same place a curious owner would find it.
+ */
+const galleryUrls = () => Array.from(document.querySelectorAll('.media-row')).map((row) => {
+  const input = row.querySelector<HTMLInputElement>('input[aria-label^="Profile media URL"]');
+  return input ? input.value : row.querySelector('.media-uploaded')?.getAttribute('title') ?? '';
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -100,10 +118,9 @@ describe('OwnerStudio publication', () => {
   // was ever published.
   it('publishes a profile signed against a service nonce that carries no timestamp', async () => {
     const user = userEvent.setup();
-    await openAndCheck(user);
-    await screen.findByText(OWNER);
+    await openEditor(user);
 
-    await user.click(screen.getByRole('button', { name: /prove ownership & save/i }));
+    await user.click(screen.getByRole('button', { name: /sign and publish changes/i }));
 
     await waitFor(() => expect(publishValidatorProfile).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -111,13 +128,14 @@ describe('OwnerStudio publication', () => {
   });
 
   it('refuses a signature made by a key that is not on the owner account', async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+    // Only the publishing signature is aimed at: the unlock has already used
+    // this same check to open the editor.
     const { readOnlyNear } = await import('@/lib/validators');
     vi.mocked(readOnlyNear.getAccessKey).mockResolvedValueOnce(undefined as never);
-    const user = userEvent.setup();
-    await openAndCheck(user);
-    await screen.findByText(OWNER);
 
-    await user.click(screen.getByRole('button', { name: /prove ownership & save/i }));
+    await user.click(screen.getByRole('button', { name: /sign and publish changes/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/did not verify/i);
     expect(publishValidatorProfile).not.toHaveBeenCalled();
@@ -125,12 +143,11 @@ describe('OwnerStudio publication', () => {
 
   it('names the gallery row whose URL is not HTTPS', async () => {
     const user = userEvent.setup();
-    await openAndCheck(user);
-    await screen.findByText(OWNER);
+    await openEditor(user);
 
     await user.click(screen.getByRole('button', { name: /add media/i }));
     await user.type(screen.getByLabelText('Profile media URL 2'), 'http://insecure.example/a.png');
-    await user.click(screen.getByRole('button', { name: /prove ownership & save/i }));
+    await user.click(screen.getByRole('button', { name: /sign and publish changes/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Media 2 must use an HTTPS URL/);
     expect(publishValidatorProfile).not.toHaveBeenCalled();
@@ -141,8 +158,8 @@ describe('OwnerStudio form defaults', () => {
   // These used to be pre-filled values, so an owner who left them alone
   // published "Tell delegators what makes your pool worth a right swipe." as
   // their public tagline.
-  it('prompts for the headline and tagline instead of pre-filling them', () => {
-    open();
+  it('prompts for the headline and tagline instead of pre-filling them', async () => {
+    await openEditor(userEvent.setup());
 
     const tagline = screen.getByPlaceholderText('What makes your pool worth a right swipe?');
     expect(tagline).toHaveValue('');
@@ -154,8 +171,7 @@ describe('OwnerStudio uploads', () => {
   it('leaves the row a photo when the video upload is rejected', async () => {
     vi.mocked(uploadProfileMedia).mockRejectedValue(new Error('Unsupported file type (validated by content, not by filename).'));
     const user = userEvent.setup();
-    await openAndCheck(user);
-    await screen.findByText(OWNER);
+    await openEditor(user);
 
     const url = screen.getByLabelText('Profile media URL 1');
     await user.type(url, 'https://cdn.example/photo.png');
@@ -176,8 +192,8 @@ describe('OwnerStudio uploads', () => {
 
   // `hidden` takes the input out of the tab order, and a <label> is never
   // focusable, so the upload button could not be reached without a mouse.
-  it('keeps the file input focusable', () => {
-    open();
+  it('keeps the file input focusable', async () => {
+    await openEditor(userEvent.setup());
 
     const input = screen.getByLabelText('Upload media 1');
     expect(input).not.toHaveAttribute('hidden');
@@ -190,7 +206,7 @@ describe('OwnerStudio when the profile service is unreachable', () => {
   it('says the reach numbers are unavailable rather than reporting no visits', async () => {
     vi.mocked(fetchProfileEventTotals).mockRejectedValue(new Error('offline'));
     const user = userEvent.setup();
-    await openAndCheck(user);
+    await openEditor(user);
 
     expect(await screen.findByText(/Reach numbers are unavailable/)).toBeInTheDocument();
     expect(screen.queryByText(/No reach numbers yet/)).not.toBeInTheDocument();
@@ -202,7 +218,7 @@ describe('OwnerStudio when the profile service is unreachable', () => {
   it('warns that an already-published profile could not be loaded', async () => {
     vi.mocked(loadPublishedProfiles).mockRejectedValue(new Error('offline'));
     const user = userEvent.setup();
-    await openAndCheck(user);
+    await openEditor(user);
 
     expect(await screen.findByText(/was not loaded/)).toBeInTheDocument();
   });
@@ -251,7 +267,7 @@ describe('OwnerStudio gallery ordering', () => {
 
   it('moves an item earlier and carries its URL with it', async () => {
     const user = userEvent.setup();
-    open();
+    await openEditor(user);
     await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png']);
 
     await user.click(screen.getByRole('button', { name: 'Move media 3 earlier' }));
@@ -261,7 +277,7 @@ describe('OwnerStudio gallery ordering', () => {
 
   it('moves an item later', async () => {
     const user = userEvent.setup();
-    open();
+    await openEditor(user);
     await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
 
     await user.click(screen.getByRole('button', { name: 'Move media 1 later' }));
@@ -271,7 +287,7 @@ describe('OwnerStudio gallery ordering', () => {
 
   it('cannot move the first item earlier or the last item later', async () => {
     const user = userEvent.setup();
-    open();
+    await openEditor(user);
     await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
 
     expect(screen.getByRole('button', { name: 'Move media 1 earlier' })).toBeDisabled();
@@ -282,12 +298,11 @@ describe('OwnerStudio gallery ordering', () => {
   // is the order that has to reach the signed payload.
   it('publishes the gallery in the order shown', async () => {
     const user = userEvent.setup();
-    await openAndCheck(user);
-    await screen.findByText(OWNER);
+    await openEditor(user);
     await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
 
     await user.click(screen.getByRole('button', { name: 'Move media 2 earlier' }));
-    await user.click(screen.getByRole('button', { name: /prove ownership & save/i }));
+    await user.click(screen.getByRole('button', { name: /sign and publish changes/i }));
 
     await waitFor(() => expect(publishValidatorProfile).toHaveBeenCalledTimes(1));
     const { profile, message } = vi.mocked(publishValidatorProfile).mock.calls[0][0];
@@ -301,7 +316,7 @@ describe('OwnerStudio gallery ordering', () => {
   // button either moved with the row or was disabled out from under it.
   it('keeps focus on the item that was moved', async () => {
     const user = userEvent.setup();
-    open();
+    await openEditor(user);
     await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
 
     await user.click(screen.getByRole('button', { name: 'Move media 2 earlier' }));
@@ -315,7 +330,7 @@ describe('OwnerStudio gallery ordering', () => {
 describe('OwnerStudio gallery deletion', () => {
   it('removes the row it was asked to remove', async () => {
     const user = userEvent.setup();
-    open();
+    await openEditor(user);
     await user.type(screen.getByLabelText('Profile media URL 1'), 'https://a.example/1.png');
     await user.click(screen.getByRole('button', { name: /add media/i }));
     await user.type(screen.getByLabelText('Profile media URL 2'), 'https://b.example/2.png');
@@ -329,7 +344,7 @@ describe('OwnerStudio gallery deletion', () => {
   // wrong photo could be edited but never taken off the profile.
   it('removes the last remaining item and offers an empty gallery', async () => {
     const user = userEvent.setup();
-    open();
+    await openEditor(user);
     await user.type(screen.getByLabelText('Profile media URL 1'), 'https://a.example/1.png');
 
     await user.click(screen.getByRole('button', { name: 'Remove media 1' }));
@@ -341,7 +356,7 @@ describe('OwnerStudio gallery deletion', () => {
 
   it('stops offering new slots at six', async () => {
     const user = userEvent.setup();
-    open();
+    await openEditor(user);
     for (let added = 1; added < 6; added += 1) await user.click(screen.getByRole('button', { name: /add media/i }));
 
     expect(screen.getAllByLabelText(/^Profile media URL/)).toHaveLength(6);
@@ -408,44 +423,41 @@ function stubRowBoxes() {
 describe('OwnerStudio drag and drop uploads', () => {
   it('uploads files dropped on the gallery', async () => {
     const user = userEvent.setup();
-    await openAndCheck(user);
-    await screen.findByText(OWNER);
+    await openEditor(user);
 
     fireEvent.drop(screen.getByTestId('gallery'), { dataTransfer: dataTransfer({ files: [png('one.png'), png('two.png')] }) });
 
-    await waitFor(() => expect(galleryUrls()).toEqual(['https://cdn.example/one.png', 'https://cdn.example/two.png']));
+    // Trailing empty slot: the gallery tops itself up after an upload.
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://cdn.example/one.png', 'https://cdn.example/two.png', '']));
   });
 
   // The first file lands in the empty starting row rather than pushing it down.
   it('fills empty slots before appending new ones', async () => {
     const user = userEvent.setup();
-    await openAndCheck(user);
-    await screen.findByText(OWNER);
+    await openEditor(user);
     await user.type(screen.getByLabelText('Profile media URL 1'), 'https://kept.example/a.png');
     await user.click(screen.getByRole('button', { name: /add media/i }));
 
     fireEvent.drop(screen.getByTestId('gallery'), { dataTransfer: dataTransfer({ files: [png('dropped.png')] }) });
 
-    await waitFor(() => expect(galleryUrls()).toEqual(['https://kept.example/a.png', 'https://cdn.example/dropped.png']));
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://kept.example/a.png', 'https://cdn.example/dropped.png', '']));
   });
 
   it('replaces the row a file is dropped on', async () => {
     const user = userEvent.setup();
-    await openAndCheck(user);
-    await screen.findByText(OWNER);
+    await openEditor(user);
     await user.type(screen.getByLabelText('Profile media URL 1'), 'https://old.example/a.png');
     await user.click(screen.getByRole('button', { name: /add media/i }));
     await user.type(screen.getByLabelText('Profile media URL 2'), 'https://kept.example/b.png');
 
     fireEvent.drop(rows()[0], { dataTransfer: dataTransfer({ files: [png('new.png')] }) });
 
-    await waitFor(() => expect(galleryUrls()).toEqual(['https://cdn.example/new.png', 'https://kept.example/b.png']));
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://cdn.example/new.png', 'https://kept.example/b.png', '']));
   });
 
   it('takes what fits and says how many were left out', async () => {
     const user = userEvent.setup();
-    await openAndCheck(user);
-    await screen.findByText(OWNER);
+    await openEditor(user);
 
     fireEvent.drop(screen.getByTestId('gallery'), {
       dataTransfer: dataTransfer({ files: Array.from({ length: 8 }, (_, index) => png(`f${index}.png`)) }),
@@ -458,7 +470,7 @@ describe('OwnerStudio drag and drop uploads', () => {
 
 describe('OwnerStudio drag and drop ordering', () => {
   async function threeRows(user: ReturnType<typeof userEvent.setup>) {
-    open();
+    await openEditor(user);
     for (const [index, url] of ['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png'].entries()) {
       if (index > 0) await user.click(screen.getByRole('button', { name: /add media/i }));
       await user.type(screen.getByLabelText(`Profile media URL ${index + 1}`), url);
@@ -532,5 +544,112 @@ describe('OwnerStudio drag and drop ordering', () => {
 
     expect(document.querySelectorAll('.media-row.drop-before')).toHaveLength(0);
     expect(galleryUrls()).toEqual(['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png']);
+  });
+});
+
+describe('OwnerStudio editor access', () => {
+  // The editor used to be open to anyone who typed a pool id, and the proof came
+  // only at the very end — after the whole form had been retyped from scratch.
+  it('keeps the editor shut until the owner signs for it', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+
+    expect(screen.queryByText(/Profile gallery/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sign and publish changes/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /sign to open the editor/i }));
+
+    expect(await screen.findByText(/Profile gallery/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /sign and publish changes/i })).toBeInTheDocument();
+  });
+
+  it('opens on the published profile, ready to change', async () => {
+    vi.mocked(loadPublishedProfiles).mockResolvedValue({
+      [POOL]: {
+        poolId: POOL, ownerId: OWNER, title: 'Zola runs the node', tagline: 'No drama.', bio: 'A bio', funFact: 'A fact',
+        mediaUrl: 'https://cdn.example/a.png', mediaKind: 'image',
+        media: [{ kind: 'image', url: 'https://cdn.example/a.png' }],
+        signature: 's', publicKey: 'k', verifiedAt: '', publication: 'remote',
+      },
+    });
+    const user = userEvent.setup();
+    await openEditor(user);
+
+    expect(screen.getByPlaceholderText('The independent operator')).toHaveValue('Zola runs the node');
+    expect(galleryUrls()).toEqual(['https://cdn.example/a.png']);
+    expect(screen.getByText(/Change anything below/)).toBeInTheDocument();
+  });
+
+  // Two distinct intents, so neither signature can stand in for the other.
+  it('signs a different message to open the editor than to publish', async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+    const wallet = mockWallet.mock.results[0].value;
+
+    await user.click(screen.getByRole('button', { name: /sign and publish changes/i }));
+    await waitFor(() => expect(publishValidatorProfile).toHaveBeenCalled());
+
+    const actions = wallet.signNEP413Message.mock.calls.map((call: [{ message: string }]) => JSON.parse(call[0].message).action);
+    expect(actions).toEqual(['nearstake.validator-profile.unlock.v1', 'nearstake.validator-profile.claim.v1']);
+  });
+
+  it('locks again when a different pool is checked', async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+
+    await user.clear(screen.getByPlaceholderText('your-pool.poolv1.near'));
+    await user.type(screen.getByPlaceholderText('your-pool.poolv1.near'), 'other.poolv1.near');
+    await user.click(screen.getByRole('button', { name: /check pool owner/i }));
+
+    expect(await screen.findByRole('button', { name: /sign to open the editor/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Profile gallery/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('OwnerStudio uploaded media', () => {
+  // api.nearstake.date/media/<uuid> is the service's address, not the owner's.
+  it('names an uploaded file instead of showing the service URL', async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+
+    fireEvent.drop(screen.getByTestId('gallery'), { dataTransfer: dataTransfer({ files: [png('holiday.png')] }) });
+
+    await screen.findByText('Uploaded photo');
+    expect(screen.queryByDisplayValue('https://cdn.example/holiday.png')).not.toBeInTheDocument();
+    // Still reachable for anyone who wants it, just not presented as a field.
+    expect(screen.getByTitle('https://cdn.example/holiday.png')).toBeInTheDocument();
+  });
+
+  it('leaves a pasted link editable', async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+
+    await user.type(screen.getByLabelText('Profile media URL 1'), 'https://mine.example/a.png');
+
+    expect(screen.getByLabelText('Profile media URL 1')).toHaveValue('https://mine.example/a.png');
+    expect(screen.queryByText('Uploaded photo')).not.toBeInTheDocument();
+  });
+
+  it('leaves an empty slot ready after an upload', async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+    expect(galleryUrls()).toHaveLength(1);
+
+    fireEvent.drop(screen.getByTestId('gallery'), { dataTransfer: dataTransfer({ files: [png('one.png')] }) });
+
+    await waitFor(() => expect(galleryUrls()).toEqual(['https://cdn.example/one.png', '']));
+  });
+
+  it('does not add a slot past the six-item ceiling', async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+
+    fireEvent.drop(screen.getByTestId('gallery'), {
+      dataTransfer: dataTransfer({ files: Array.from({ length: 6 }, (_, index) => png(`f${index}.png`)) }),
+    });
+
+    await waitFor(() => expect(galleryUrls()).toHaveLength(6));
+    expect(galleryUrls().every((url) => url)).toBe(true);
   });
 });
