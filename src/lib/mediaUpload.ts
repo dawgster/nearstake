@@ -64,9 +64,14 @@ export function uploadProfileMedia(
     request.onabort = () => reject(new Error('The upload was canceled.'));
 
     request.onload = () => {
-      const payload = request.response as { url?: unknown; kind?: unknown; sizeBytes?: unknown } | null;
+      const payload = request.response as { url?: unknown; kind?: unknown; sizeBytes?: unknown; error?: unknown } | null;
       if (request.status !== 201 && request.status !== 200) {
-        reject(new Error(`The upload was rejected (HTTP ${request.status}).`));
+        // The service explains itself ("Unsupported file type (validated by
+        // content, not by filename).", "Files of this type are capped at 10 MB.",
+        // "Uploads require a valid nonce for this pool."). Reporting only the
+        // status code threw away the one part the owner can act on.
+        const reason = typeof payload?.error === 'string' && payload.error.trim() ? payload.error.trim() : undefined;
+        reject(new Error(reason || `The upload was rejected (HTTP ${request.status}).`));
         return;
       }
       if (!payload || typeof payload.url !== 'string' || !payload.url.startsWith('https://')) {

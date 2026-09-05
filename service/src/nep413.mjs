@@ -7,7 +7,32 @@
 // spec text (different tag, 32-byte nonce, single-byte option encoding), so
 // this file mirrors near-kit byte-for byte rather than the spec.
 import nacl from 'tweetnacl';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+
+export const NONCE_BYTES = 32;
+export const NONCE_TIMESTAMP_BYTES = 8;
+
+/**
+ * A NEP-413 nonce in near-kit's shape: an 8-byte big-endian millisecond
+ * timestamp followed by 24 random bytes.
+ *
+ * The prefix is not decoration. The browser runs near-kit's
+ * `verifyNep413Signature` on the wallet's signature before it ever reaches this
+ * service, and by default that function reads those 8 bytes as a timestamp and
+ * refuses anything older than five minutes or dated in the future. A plain
+ * `randomBytes(32)` decodes to roughly 10^19 ms, so the check failed for every
+ * profile ever signed against this service, and the studio reported it to the
+ * owner as a problem with their account's full-access keys.
+ *
+ * Replay protection still lives in the caller — single use, bound to pool and
+ * owner, expiring after `NONCE_TTL_MS`. The prefix only makes the nonce legible
+ * to the library that inspects it.
+ */
+export function timestampedNonce(now = Date.now()) {
+  const timestamp = Buffer.alloc(NONCE_TIMESTAMP_BYTES);
+  timestamp.writeBigUInt64BE(BigInt(now));
+  return Buffer.concat([timestamp, randomBytes(NONCE_BYTES - NONCE_TIMESTAMP_BYTES)]);
+}
 
 // near-kit's NEP413_TAG: 2^31 + 413.
 const NEP413_TAG = 2147484061;

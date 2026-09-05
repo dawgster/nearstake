@@ -51,7 +51,9 @@ button:active:not(:disabled) { transform: translateY(1px); }
 input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 
 /* Announced by screen readers, never shown. Used for swipe outcomes so the
-   whole card is not re-read on every decision. */
+   whole card is not re-read on every decision, and for the studio's file input,
+   which has to stay focusable — `hidden` would take it out of the tab order and
+   strand the upload button behind a mouse. */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -495,6 +497,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .fine-print { margin: 13px 0 0; text-align: center; font-family: var(--mono); font-size: 10px; line-height: 1.5; color: var(--muted); }
 .plan-error, .studio-error { padding: 12px 14px; background: var(--error-soft); color: var(--error-ink); border: 1px solid rgba(141,35,22,.35); font-size: 12px; line-height: 1.5; margin-bottom: 13px; }
 .studio-loaded { font-size: 11px; line-height: 1.5; padding: 9px 12px; background: rgba(0,0,0,.05); border-left: 2px solid var(--ink); margin-bottom: 12px; }
+.studio-loaded.warning { background: var(--error-soft); color: var(--error-ink); border-left-color: var(--tomato); }
 .operation-dismiss { display: inline-flex; align-items: center; justify-content: center; padding: 3px; border: 0; background: none; cursor: pointer; opacity: .5; }
 .operation-dismiss:hover { opacity: 1; }
 .vote-health-warning { color: var(--error-ink); }
@@ -560,11 +563,15 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .media-kind button.active { color: #fff; background: var(--cobalt); }
 .studio-form .media-upload { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 0 11px; margin: 0 0 0 auto; border: 1px dashed var(--ink); background: var(--paper); font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; white-space: nowrap; }
 .studio-form .media-upload:hover { background: var(--meta-lime); }
+/* The real control is the clipped file input; the label is what is on screen,
+   so it has to show the focus ring on its behalf. */
+.studio-form .media-upload:focus-within { background: var(--meta-lime); outline: 2px solid var(--saffron); outline-offset: 1px; }
 .studio-form .media-upload.busy { cursor: progress; border-style: solid; }
 .remove-media { border: 1px solid var(--line); border-left: 0; background: transparent; display: grid; place-items: center; color: var(--muted); cursor: pointer; }
 .media-previews { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 17px; }
 .media-preview { height: 86px; background: var(--ink); overflow: hidden; }
 .media-preview img, .media-preview video { width: 100%; height: 100%; object-fit: cover; }
+.media-preview-error { width: 100%; height: 100%; display: grid; place-content: center; justify-items: center; gap: 5px; padding: 8px; text-align: center; background: var(--error-soft); color: var(--error-ink); font-family: var(--mono); font-size: 10px; line-height: 1.35; }
 .studio-success { padding: 10px 12px; margin-bottom: 13px; display: flex; align-items: center; gap: 7px; background: #e2ead9; color: var(--moss); font-size: 11px; }
 .studio-share { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 13px; border: 1px dashed var(--ink); background: var(--surface, #fffaf0); }
 .studio-share span { font-size: 11px; color: var(--muted); }

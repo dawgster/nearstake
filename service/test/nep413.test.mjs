@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import nacl from 'tweetnacl';
-import { nep413MessageHash, verifyNep413Signature, decodeBase58, encodeBase58 } from '../src/nep413.mjs';
+import { nep413MessageHash, verifyNep413Signature, decodeBase58, encodeBase58, timestampedNonce, NONCE_BYTES, NONCE_TIMESTAMP_BYTES } from '../src/nep413.mjs';
 
 const keyPair = nacl.sign.keyPair();
 const publicKey = `ed25519:${encodeBase58(keyPair.publicKey)}`;
@@ -76,5 +76,39 @@ describe('verifyNep413Signature', () => {
       verifyNep413Signature({ message: 'x', recipient: 'r', nonceBytes: nonce, signature: 'a', publicKey: 'secp256k1:abc' }),
       false,
     );
+  });
+});
+
+// The browser refuses a signature whose nonce does not carry a recent timestamp
+// in its first 8 bytes, and reports that refusal as a problem with the owner's
+// access keys. A random nonce decodes to ~10^19 ms and fails every time, so the
+// shape of what this service hands out is load-bearing, not cosmetic.
+describe('timestampedNonce', () => {
+  it('is 32 bytes with a big-endian millisecond timestamp in the first 8', () => {
+    const before = Date.now();
+    const nonce = timestampedNonce();
+    const after = Date.now();
+
+    assert.equal(nonce.length, NONCE_BYTES);
+    const stamped = Number(nonce.readBigUInt64BE(0));
+    assert.ok(stamped >= before && stamped <= after, `${stamped} outside ${before}..${after}`);
+  });
+
+  it("passes near-kit's five-minute freshness window, unlike a random nonce", () => {
+    const age = (nonce) => Date.now() - Number(nonce.readBigUInt64BE(0));
+    const FIVE_MINUTES = 5 * 60 * 1000;
+
+    const good = age(timestampedNonce());
+    assert.ok(good >= 0 && good <= FIVE_MINUTES);
+
+    // What `randomBytes(32)` produced: a timestamp astronomically in the future,
+    // so near-kit's `age < 0` branch rejected it.
+    const random = Buffer.from(Array.from({ length: NONCE_BYTES }, (_, index) => 200 + index));
+    assert.ok(age(random) < 0);
+  });
+
+  it('keeps the remaining 24 bytes unpredictable', () => {
+    const tail = (nonce) => nonce.subarray(NONCE_TIMESTAMP_BYTES).toString('hex');
+    assert.notEqual(tail(timestampedNonce()), tail(timestampedNonce()));
   });
 });

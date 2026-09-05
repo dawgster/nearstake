@@ -41,7 +41,13 @@ function base64ToBytes(value: string) {
 // are the local media store's own scheme and only ever come from this browser.
 const FIELD_LIMITS = { title: 54, tagline: 96, bio: 280, funFact: 120 } as const;
 const MAX_MEDIA_ITEMS = 6;
-const MAX_URL_LENGTH = 2048;
+/**
+ * Exported because the owner studio has to refuse a longer URL *before* it is
+ * signed. Without that, a URL over this length publishes successfully and then
+ * disappears here on the way back in, so the owner is told their gallery saved
+ * and never sees it again.
+ */
+export const MAX_URL_LENGTH = 2048;
 
 function isDisplayableMediaUrl(url: unknown): url is string {
   return typeof url === 'string' && url.length <= MAX_URL_LENGTH

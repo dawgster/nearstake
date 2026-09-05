@@ -35,7 +35,7 @@ npm run smoke        # full client flow against a running server (SMOKE_URL)
 | `PORT`           | `8080`                     | Listen port (Railway injects this).      |
 | `DATA_DIR`       | `./data`                   | State + media root. Mount a volume here. |
 | `ALLOWED_ORIGIN` | `*`                        | CORS origin for the app.                 |
-| `RPC_URL`        | NEAR mainnet RPC           | Used for `get_owner_id` checks.          |
+| `RPC_URL`        | `https://free.rpc.fastnear.com` | `get_owner_id` checks and the history poller. Do not point this at `rpc.mainnet.near.org`: it is deprecated and 429s everything, which makes every publish fail with "could not be verified on-chain". |
 | `RECIPIENT`      | `nearstake.date`           | NEP-413 recipient bound into nonces.     |
 | `ADMIN_TOKEN`    | unset (admin disabled)     | Enables `POST /v1/admin/profiles/:id/status`. |
 
