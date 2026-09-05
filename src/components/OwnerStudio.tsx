@@ -1,9 +1,7 @@
-import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { BadgeCheck, Camera, Check, CircleAlert, Copy, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, Video, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, BadgeCheck, Camera, Check, ChevronDown, ChevronUp, CircleAlert, Copy, ImagePlus, LoaderCircle, Plus, ShieldCheck, Trash2, Upload, Video } from 'lucide-react';
 import { verifyNep413Signature } from 'near-kit';
 import { useNearWallet } from 'near-connect-hooks';
-import { useDialog } from '@/hooks/useDialog';
 import { useDisplayableMediaUrl } from '@/hooks/useDisplayableMediaUrl';
 import { fetchProfileEventTotals, type ProfileEventDay, type ProfileEventTotals } from '@/lib/profileAnalytics';
 import { loadPublishedProfiles, MAX_URL_LENGTH, profileServiceConfigured, publishValidatorProfile, requestProfileNonce, type ProfileNonceChallenge } from '@/lib/profileRepository';
@@ -13,10 +11,11 @@ import { getPoolOwner, readOnlyNear } from '@/lib/validators';
 import type { ProfileMedia, SavedValidatorProfile } from '@/types';
 
 interface OwnerStudioProps {
-  open: boolean;
-  onClose: () => void;
+  onBack: () => void;
   onSaved: (profile: SavedValidatorProfile) => void;
 }
+
+const MAX_MEDIA = 6;
 
 // Every field starts empty and prompts through its placeholder. They used to be
 // pre-filled *values*, so an owner who edited the rest of the form published
@@ -57,7 +56,8 @@ const newMediaRow = (media: ProfileMedia = { kind: 'image', url: '' }): MediaRow
   return { ...media, id: mediaRowId };
 };
 
-export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
+export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
+  const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
   const [poolId, setPoolId] = useState('');
   const [ownerId, setOwnerId] = useState('');
   // Reading the owner is not the same as being the owner. The check used to
@@ -86,9 +86,59 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
   const [uploadingIndex, setUploadingIndex] = useState<number>();
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
+  // Reordering and deleting are keyboard operations as much as mouse ones, and
+  // both are silent to a screen reader unless the result is announced.
+  const [galleryNote, setGalleryNote] = useState('');
+  const galleryRef = useRef<HTMLDivElement>(null);
+  // Moving a row also moves the button that was pressed, and a row that lands at
+  // either end has that button disabled out from under the focus. Naming the
+  // control to focus after the list re-renders keeps the keyboard on the item it
+  // is working with instead of dumping it back at the top of the page.
+  const [focusAfterUpdate, setFocusAfterUpdate] = useState<string[]>();
   const durableProfiles = profileServiceConfigured();
-  const { containerRef, initialFocusRef } = useDialog<HTMLElement>({ open, onClose });
   const shareUrl = poolId && saved ? `${window.location.origin}/validator/${encodeURIComponent(poolId)}` : '';
+
+  useEffect(() => {
+    if (!focusAfterUpdate) return;
+    for (const selector of focusAfterUpdate) {
+      const control = galleryRef.current?.querySelector<HTMLButtonElement | HTMLInputElement>(selector);
+      if (control && !control.disabled) {
+        control.focus();
+        break;
+      }
+    }
+    setFocusAfterUpdate(undefined);
+  }, [focusAfterUpdate, media]);
+
+  /** Swaps a gallery item with its neighbour. Position 1 is the card's cover. */
+  const moveMedia = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= media.length) return;
+    const moved = media[index];
+    setMedia((items) => {
+      const next = [...items];
+      next[index] = next[target];
+      next[target] = moved;
+      return next;
+    });
+    setGalleryNote(`Media moved from position ${index + 1} to position ${target + 1}.`);
+    const wanted = delta === -1 ? 'up' : 'down';
+    setFocusAfterUpdate([`[data-control="move-${wanted}-${moved.id}"]`, `[data-control="move-${wanted === 'up' ? 'down' : 'up'}-${moved.id}"]`]);
+  };
+
+  const removeMedia = (index: number) => {
+    const survivor = media[index + 1] ?? media[index - 1];
+    setMedia((items) => items.filter((_, itemIndex) => itemIndex !== index));
+    setGalleryNote(`Media ${index + 1} removed. ${media.length - 1} left.`);
+    setFocusAfterUpdate([`[data-control="remove-${survivor?.id}"]`, '[data-control="add-media"]']);
+  };
+
+  const addMedia = () => {
+    const row = newMediaRow();
+    setMedia((items) => [...items, row]);
+    setGalleryNote(`Media slot ${media.length + 1} added.`);
+    setFocusAfterUpdate([`[data-control="url-${row.id}"]`]);
+  };
 
   const copyShareLink = async () => {
     if (!shareUrl) return;
@@ -296,24 +346,28 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
-          <motion.section ref={containerRef} className="owner-studio" initial={{ opacity: 0, y: 35, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 25, scale: .98 }} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="studio-title">
-            <button ref={initialFocusRef} className="modal-close" type="button" onClick={onClose} aria-label="Close owner studio"><X /></button>
-            <div className="studio-intro">
-              <p className="kicker">For validator owners</p>
-              <h2 id="studio-title">Make your pool<br />impossible to forget.</h2>
-              <p>We read your pool’s owner from mainnet, then ask that account to sign the exact profile payload.</p>
-              <div className="proof-flow">
-                <span>1</span><p><strong>Check pool</strong>Read <code>get_owner_id</code></p>
-                <span>2</span><p><strong>Sign profile</strong>NEP-413, no gas</p>
-                <span>3</span><p><strong>Publish</strong>Verified badge + media</p>
-              </div>
-              <p className="demo-note">{durableProfiles
-                ? 'Durable profile service connected. The server issues one-time nonces and decides which signed profiles and media are published.'
-                : 'Local profile mode: the ownership proof is verified, but the profile only exists in this browser. Configure VITE_PROFILE_API_BASE_URL for durable nonces, moderation, and publication.'}</p>
-            </div>
+    <main className="studio-page">
+      <div className="studio-header">
+        <button className="text-button" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discovery</button>
+        <div>
+          <p className="kicker">For validator owners</p>
+          <h1>Make your pool <em>impossible to forget.</em></h1>
+          <p>We read your pool’s owner from mainnet, then ask that account to sign the exact profile payload.</p>
+        </div>
+        <div className="safety-badge"><ShieldCheck size={20} /><span><strong>Self-custodial</strong>NEP-413 signature, no gas, no transaction</span></div>
+      </div>
+
+      <div className="studio-layout">
+        <aside className="studio-rail">
+          <div className="proof-flow">
+            <span>1</span><p><strong>Check pool</strong>Read <code>get_owner_id</code></p>
+            <span>2</span><p><strong>Sign profile</strong>NEP-413, no gas</p>
+            <span>3</span><p><strong>Publish</strong>Verified badge + media</p>
+          </div>
+          <p className="demo-note">{durableProfiles
+            ? 'Durable profile service connected. The server issues one-time nonces and decides which signed profiles and media are published.'
+            : 'Local profile mode: the ownership proof is verified, but the profile only exists in this browser. Configure VITE_PROFILE_API_BASE_URL for durable nonces, moderation, and publication.'}</p>
+        </aside>
 
             <div className="studio-form">
               <label>Staking pool account<div className="inline-field"><input value={poolId} onChange={(event) => { setPoolId(event.target.value); setOwnerId(''); }} placeholder="your-pool.poolv1.near" /><button type="button" onClick={() => void checkOwnership()} disabled={checking} aria-label="Check pool owner" aria-busy={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button></div></label>
@@ -353,13 +407,32 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
               <label>About the operation<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} placeholder="Team, setup, values, community…" rows={3} maxLength={280} /></label>
               <label>One fun fact<input value={fields.funFact} onChange={(event) => setFields({ ...fields, funFact: event.target.value })} placeholder="Our failover node has a better sleep schedule than we do." maxLength={120} /></label>
 
+              <div className="gallery" ref={galleryRef}>
               <div className="gallery-heading">
-                <div><span>Profile gallery</span><small>Up to 6 swipeable photos or videos — upload a file or paste an HTTPS URL</small></div>
-                {media.length < 6 && <button type="button" onClick={() => setMedia((items) => [...items, newMediaRow()])}><Plus size={14} /> Add media</button>}
+                <div><span>Profile gallery</span><small>Up to {MAX_MEDIA} swipeable photos or videos. The first is the cover delegators see on the card.</small></div>
+                {media.length < MAX_MEDIA && <button type="button" data-control="add-media" onClick={addMedia}><Plus size={14} /> Add media</button>}
               </div>
-              <div className="media-list">
+              <p className="visually-hidden" role="status" aria-live="polite">{galleryNote}</p>
+              {media.length === 0 && (
+                <p className="media-empty"><ImagePlus size={16} /> No media yet. A profile without a photo still publishes — it just uses the generated card art.</p>
+              )}
+              <ol className="media-list">
                 {media.map((item, index) => (
-                  <div className="media-field" key={item.id}>
+                  <li className="media-row" key={item.id}>
+                    <div className="media-thumb">
+                      {item.url && (item.url.startsWith('https://') || item.url.startsWith('idb://'))
+                        ? <MediaPreview item={item} index={index} />
+                        : <span className="media-thumb-empty">{index + 1}</span>}
+                    </div>
+                    <div className="media-row-body">
+                      <div className="media-row-head">
+                        <span className="media-position">{index === 0 ? 'Cover' : `Position ${index + 1}`}</span>
+                        <div className="media-order">
+                          <button type="button" data-control={`move-up-${item.id}`} disabled={index === 0} onClick={() => moveMedia(index, -1)} aria-label={`Move media ${index + 1} earlier`}><ChevronUp size={15} /></button>
+                          <button type="button" data-control={`move-down-${item.id}`} disabled={index === media.length - 1} onClick={() => moveMedia(index, 1)} aria-label={`Move media ${index + 1} later`}><ChevronDown size={15} /></button>
+                          <button className="remove-media" type="button" data-control={`remove-${item.id}`} onClick={() => removeMedia(index)} aria-label={`Remove media ${index + 1}`}><Trash2 size={15} /></button>
+                        </div>
+                      </div>
                     <div className="media-kind">
                       <button className={item.kind === 'image' ? 'active' : ''} type="button" aria-pressed={item.kind === 'image'} onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'image' } : entry))}><Camera size={15} /> Photo</button>
                       <button className={item.kind === 'video' ? 'active' : ''} type="button" aria-pressed={item.kind === 'video'} onClick={() => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, kind: 'video' } : entry))}><Video size={15} /> Video</button>
@@ -387,22 +460,13 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                         {uploadingIndex === index ? <><LoaderCircle className="spin" size={13} /> {Math.round(uploadProgress * 100)}%</> : <><Upload size={13} /> Upload</>}
                       </label>
                     </div>
-                    <input aria-label={`Profile media URL ${index + 1}`} maxLength={MAX_URL_LENGTH} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
-                    {media.length > 1 && <button className="remove-media" type="button" onClick={() => setMedia((items) => items.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove media ${index + 1}`}><Trash2 size={15} /></button>}
-                  </div>
+                      <input data-control={`url-${item.id}`} aria-label={`Profile media URL ${index + 1}`} maxLength={MAX_URL_LENGTH} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
+                    </div>
+                  </li>
                 ))}
+              </ol>
               </div>
               {uploadError && <div className="studio-error" role="alert">{uploadError}</div>}
-
-              {media.some((item) => item.url && (item.url.startsWith('https://') || item.url.startsWith('idb://'))) && (
-                <div className="media-previews">
-                  {media.filter((item) => item.url && (item.url.startsWith('https://') || item.url.startsWith('idb://'))).map((item, index) => (
-                    <div className="media-preview" key={`${item.url}-${index}`}>
-                      <MediaPreview item={item} index={index} />
-                    </div>
-                  ))}
-                </div>
-              )}
 
               {error && <div className="studio-error" role="alert">{error}</div>}
               {saved && <div className="studio-success"><BadgeCheck size={18} /> {durableProfiles ? 'Signed profile published by the profile service.' : 'Signed profile saved to this browser.'}</div>}
@@ -420,10 +484,8 @@ export function OwnerStudio({ open, onClose, onSaved }: OwnerStudioProps) {  con
                 {signing ? <><LoaderCircle className="spin" size={18} /> Verifying signature…</> : <><ShieldCheck size={18} /> {signedAccountId ? 'Prove ownership & save' : 'Connect owner wallet'}</>}
               </button>
             </div>
-          </motion.section>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      </div>
+    </main>
   );
 }
 

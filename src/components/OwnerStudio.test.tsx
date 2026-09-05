@@ -61,22 +61,18 @@ function connect(accountId: string | undefined = OWNER) {
   });
 }
 
-/**
- * The dialog moves focus to its close button in a `requestAnimationFrame` after
- * mount. Typing before that lands means the focus jump arrives mid-word and the
- * rest of the keystrokes go to the close button, so wait for it to settle.
- */
-async function open() {
-  render(<OwnerStudio open onClose={() => undefined} onSaved={() => undefined} />);
-  const close = screen.getByRole('button', { name: /close owner studio/i });
-  await waitFor(() => expect(close).toHaveFocus());
+function open() {
+  render(<OwnerStudio onBack={() => undefined} onSaved={() => undefined} />);
 }
 
 async function openAndCheck(user: ReturnType<typeof userEvent.setup>, pool = POOL) {
-  await open();
+  open();
   await user.type(screen.getByPlaceholderText('your-pool.poolv1.near'), pool);
   await user.click(screen.getByRole('button', { name: /check pool owner/i }));
 }
+
+/** The gallery in document order: what the owner has actually arranged. */
+const galleryUrls = () => screen.getAllByLabelText(/^Profile media URL/).map((input) => (input as HTMLInputElement).value);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -143,8 +139,8 @@ describe('OwnerStudio form defaults', () => {
   // These used to be pre-filled values, so an owner who left them alone
   // published "Tell delegators what makes your pool worth a right swipe." as
   // their public tagline.
-  it('prompts for the headline and tagline instead of pre-filling them', async () => {
-    await open();
+  it('prompts for the headline and tagline instead of pre-filling them', () => {
+    open();
 
     const tagline = screen.getByPlaceholderText('What makes your pool worth a right swipe?');
     expect(tagline).toHaveValue('');
@@ -178,8 +174,8 @@ describe('OwnerStudio uploads', () => {
 
   // `hidden` takes the input out of the tab order, and a <label> is never
   // focusable, so the upload button could not be reached without a mouse.
-  it('keeps the file input focusable', async () => {
-    await open();
+  it('keeps the file input focusable', () => {
+    open();
 
     const input = screen.getByLabelText('Upload media 1');
     expect(input).not.toHaveAttribute('hidden');
@@ -239,5 +235,126 @@ describe('OwnerStudio pool check errors', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Enter a complete pool account/);
     expect(getPoolOwner).not.toHaveBeenCalled();
+  });
+});
+
+describe('OwnerStudio gallery ordering', () => {
+  /** Fills row 1 and adds a row per extra URL, so the gallery reads top to bottom. */
+  async function fillGallery(user: ReturnType<typeof userEvent.setup>, urls: string[]) {
+    for (const [index, url] of urls.entries()) {
+      if (index > 0) await user.click(screen.getByRole('button', { name: /add media/i }));
+      await user.type(screen.getByLabelText(`Profile media URL ${index + 1}`), url);
+    }
+  }
+
+  it('moves an item earlier and carries its URL with it', async () => {
+    const user = userEvent.setup();
+    open();
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png', 'https://c.example/3.png']);
+
+    await user.click(screen.getByRole('button', { name: 'Move media 3 earlier' }));
+
+    expect(galleryUrls()).toEqual(['https://a.example/1.png', 'https://c.example/3.png', 'https://b.example/2.png']);
+  });
+
+  it('moves an item later', async () => {
+    const user = userEvent.setup();
+    open();
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
+
+    await user.click(screen.getByRole('button', { name: 'Move media 1 later' }));
+
+    expect(galleryUrls()).toEqual(['https://b.example/2.png', 'https://a.example/1.png']);
+  });
+
+  it('cannot move the first item earlier or the last item later', async () => {
+    const user = userEvent.setup();
+    open();
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
+
+    expect(screen.getByRole('button', { name: 'Move media 1 earlier' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move media 2 later' })).toBeDisabled();
+  });
+
+  // Position one is the cover on the swipe card, so the order the owner arranges
+  // is the order that has to reach the signed payload.
+  it('publishes the gallery in the order shown', async () => {
+    const user = userEvent.setup();
+    await openAndCheck(user);
+    await screen.findByText(OWNER);
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
+
+    await user.click(screen.getByRole('button', { name: 'Move media 2 earlier' }));
+    await user.click(screen.getByRole('button', { name: /prove ownership & save/i }));
+
+    await waitFor(() => expect(publishValidatorProfile).toHaveBeenCalledTimes(1));
+    const { profile, message } = vi.mocked(publishValidatorProfile).mock.calls[0][0];
+    expect(profile.media?.map((item) => item.url)).toEqual(['https://b.example/2.png', 'https://a.example/1.png']);
+    expect(profile.mediaUrl).toBe('https://b.example/2.png');
+    // The signature covers the payload, so the order has to be inside it too.
+    expect(JSON.parse(message).profile.media[0].url).toBe('https://b.example/2.png');
+  });
+
+  // Focus used to land back at the top of the document, because the pressed
+  // button either moved with the row or was disabled out from under it.
+  it('keeps focus on the item that was moved', async () => {
+    const user = userEvent.setup();
+    open();
+    await fillGallery(user, ['https://a.example/1.png', 'https://b.example/2.png']);
+
+    await user.click(screen.getByRole('button', { name: 'Move media 2 earlier' }));
+
+    // The row is position 1 now, so its "earlier" button is disabled and focus
+    // falls through to the one control that still applies to it.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Move media 1 later' })).toHaveFocus());
+  });
+});
+
+describe('OwnerStudio gallery deletion', () => {
+  it('removes the row it was asked to remove', async () => {
+    const user = userEvent.setup();
+    open();
+    await user.type(screen.getByLabelText('Profile media URL 1'), 'https://a.example/1.png');
+    await user.click(screen.getByRole('button', { name: /add media/i }));
+    await user.type(screen.getByLabelText('Profile media URL 2'), 'https://b.example/2.png');
+
+    await user.click(screen.getByRole('button', { name: 'Remove media 1' }));
+
+    expect(galleryUrls()).toEqual(['https://b.example/2.png']);
+  });
+
+  // The old gallery hid the remove button on the last remaining row, so a single
+  // wrong photo could be edited but never taken off the profile.
+  it('removes the last remaining item and offers an empty gallery', async () => {
+    const user = userEvent.setup();
+    open();
+    await user.type(screen.getByLabelText('Profile media URL 1'), 'https://a.example/1.png');
+
+    await user.click(screen.getByRole('button', { name: 'Remove media 1' }));
+
+    expect(screen.queryAllByLabelText(/^Profile media URL/)).toHaveLength(0);
+    expect(screen.getByText(/No media yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /add media/i })).toBeEnabled();
+  });
+
+  it('stops offering new slots at six', async () => {
+    const user = userEvent.setup();
+    open();
+    for (let added = 1; added < 6; added += 1) await user.click(screen.getByRole('button', { name: /add media/i }));
+
+    expect(screen.getAllByLabelText(/^Profile media URL/)).toHaveLength(6);
+    expect(screen.queryByRole('button', { name: /add media/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('OwnerStudio as a page', () => {
+  it('is a page with a way back, not a dialog over the deck', async () => {
+    const onBack = vi.fn();
+    const user = userEvent.setup();
+    render(<OwnerStudio onBack={onBack} onSaved={() => undefined} />);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /back to discovery/i }));
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 });
