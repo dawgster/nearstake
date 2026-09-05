@@ -5,8 +5,9 @@ import { useNearWallet } from 'near-connect-hooks';
 import { useDisplayableMediaUrl } from '@/hooks/useDisplayableMediaUrl';
 import { fetchProfileEventTotals, type ProfileEventDay, type ProfileEventTotals } from '@/lib/profileAnalytics';
 import { loadPublishedProfiles, MAX_URL_LENGTH, profileServiceConfigured, publishValidatorProfile, requestProfileNonce, type ProfileNonceChallenge } from '@/lib/profileRepository';
-import { putLocalMedia } from '@/lib/localMedia';
+import { isLocalMediaUrl, putLocalMedia } from '@/lib/localMedia';
 import { uploadProfileMedia, validateMediaFile } from '@/lib/mediaUpload';
+import { PROFILE_API_BASE_URL } from '@/config';
 import { getPoolOwner, readOnlyNear } from '@/lib/validators';
 import type { ProfileMedia, SavedValidatorProfile } from '@/types';
 
@@ -58,15 +59,29 @@ function poolCheckMessage(error: unknown, poolId: string) {
 
 // Rows carry a stable id so switching a row between Photo and Video does not
 // change its React key, remount the field and drop the user's focus mid-entry.
+// `source` separates a file this owner uploaded from a URL they pasted: an
+// uploaded file's address is ours, and showing `api.nearstake.date/media/<uuid>`
+// in an editable field invites the owner to fix something that is not broken.
 interface MediaRow extends ProfileMedia {
   id: number;
+  source: 'upload' | 'url';
 }
 
 let mediaRowId = 0;
-const newMediaRow = (media: ProfileMedia = { kind: 'image', url: '' }): MediaRow => {
+const newMediaRow = (media: ProfileMedia = { kind: 'image', url: '' }, source: MediaRow['source'] = 'url'): MediaRow => {
   mediaRowId += 1;
-  return { ...media, id: mediaRowId };
+  return { ...media, id: mediaRowId, source };
 };
+
+/**
+ * Where a URL on an already-published profile came from. Only the two schemes
+ * this app issues count as uploads; anything else is the owner's own link and
+ * stays editable.
+ */
+function mediaSourceOf(url: string): MediaRow['source'] {
+  if (isLocalMediaUrl(url)) return 'upload';
+  return PROFILE_API_BASE_URL && url.startsWith(`${PROFILE_API_BASE_URL}/media/`) ? 'upload' : 'url';
+}
 
 export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
   const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
@@ -113,6 +128,14 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
   const [draggingId, setDraggingId] = useState<number>();
   const [dropBeforeId, setDropBeforeId] = useState<number | typeof DROP_AT_END>();
   const [filesOver, setFilesOver] = useState(false);
+  // The editor opens only after the owner signs for it. This is an affordance,
+  // not a security boundary — the form is client-side either way, and the real
+  // gate is the publication signature the service verifies. What it buys is
+  // that the editor you land in is already yours: your published copy, your
+  // gallery, ready to change, instead of a blank form that asks you to prove
+  // yourself only once you have finished retyping everything.
+  const [unlocked, setUnlocked] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const durableProfiles = profileServiceConfigured();
   const shareUrl = poolId && saved ? `${window.location.origin}/validator/${encodeURIComponent(poolId)}` : '';
 
@@ -214,7 +237,7 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
   const handleMediaFile = async (rowId: number, file: File | undefined) => {
     if (!file) return;
     setUploadError('');
-    const writeRow = (patch: Partial<ProfileMedia>) =>
+    const writeRow = (patch: Partial<MediaRow>) =>
       setMedia((items) => items.map((entry) => (entry.id === rowId ? { ...entry, ...patch } : entry)));
     try {
       if (!ownerId || !poolId) throw new Error('Check your pool first so the upload is attached to it.');
@@ -223,6 +246,14 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
       // photo's URL, and that mismatch was publishable: the gallery then rendered
       // an empty video player where the photo should be.
       const kind = validateMediaFile(file);
+
+      // A finished upload leaves a fresh empty slot behind it, so adding a
+      // second photo does not need a trip to "Add media" first.
+      const topUpGallery = () => setMedia((items) => (
+        items.length < MAX_MEDIA && items.every((entry) => entry.url.trim() || entry.id === rowId)
+          ? [...items, newMediaRow()]
+          : items
+      ));
 
       if (profileServiceConfigured()) {
         if (!sessionNonce?.nonceId) {
@@ -233,12 +264,13 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
         setUploadingId(rowId);
         setUploadProgress(0);
         const uploaded = await uploadProfileMedia(file, poolId, { nonceId: sessionNonce.nonceId, nonceBase64: sessionNonce.nonceBase64 }, (fraction) => setUploadProgress(fraction));
-        writeRow({ url: uploaded.url, kind: uploaded.kind });
+        writeRow({ url: uploaded.url, kind: uploaded.kind, source: 'upload' });
       } else {
         // No service: the media lives in this browser next to the local profile.
         const url = await putLocalMedia(file, poolId);
-        writeRow({ url, kind });
+        writeRow({ url, kind, source: 'upload' });
       }
+      topUpGallery();
       return true;
     } catch (uploadFailure) {
       setUploadError(uploadFailure instanceof Error ? uploadFailure.message : 'The upload did not complete.');
@@ -300,6 +332,9 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
     setEventTotals(undefined);
     setSessionNonce(undefined);
     setServiceFailures({ reach: false, profile: false, nonce: false });
+    // Checking a different pool means the signature that opened the editor was
+    // for a pool this is no longer about.
+    setUnlocked(false);
     if (!normalized.includes('.')) {
       setOwnerId('');
       setError('Enter a complete pool account, such as your-pool.poolv1.near.');
@@ -343,7 +378,9 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
         const existingMedia = existing.media?.length
           ? existing.media
           : existing.mediaUrl ? [{ url: existing.mediaUrl, kind: existing.mediaKind }] : [];
-        setMedia(existingMedia.length ? existingMedia.map((item) => newMediaRow(item)) : [newMediaRow()]);
+        setMedia(existingMedia.length
+          ? existingMedia.map((item) => newMediaRow(item, mediaSourceOf(item.url)))
+          : [newMediaRow()]);
         setLoadedExisting(true);
       }
     } catch (ownershipError) {
@@ -355,6 +392,41 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
   };
 
   const ownerMismatch = Boolean(ownerId && signedAccountId && signedAccountId !== ownerId);
+
+  /**
+   * Signs for access to the editor. A separate action from the message that
+   * publishes: it names a different intent, so a signature collected for one can
+   * never be replayed as the other, and it costs nothing on chain either way.
+   */
+  const unlockEditor = async () => {
+    setError('');
+    if (!signedAccountId) {
+      await signIn();
+      return;
+    }
+    if (signedAccountId !== ownerId) {
+      setError(`This pool is owned by ${ownerId}. Connect that account to edit its profile.`);
+      return;
+    }
+    setUnlocking(true);
+    try {
+      const challenge = await requestProfileNonce(poolId, ownerId);
+      const params = {
+        message: JSON.stringify({ action: 'nearstake.validator-profile.unlock.v1', poolId, ownerId }),
+        recipient: challenge.recipient,
+        nonce: challenge.nonce,
+      };
+      const signature = await signNEP413Message(params);
+      if (signature.accountId !== ownerId) throw new Error('The signing account did not match the on-chain pool owner.');
+      const verified = await verifyNep413Signature(signature, params, { near: readOnlyNear, nonceValidation: 'none' });
+      if (!verified) throw new Error(`This signature did not verify. ${signature.publicKey} must be a full-access key on ${ownerId}.`);
+      setUnlocked(true);
+    } catch (unlockError) {
+      setError(unlockError instanceof Error ? unlockError.message : 'The editor was not unlocked.');
+    } finally {
+      setUnlocking(false);
+    }
+  };
 
   const proveAndSave = async () => {
     setError('');
@@ -484,7 +556,18 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
               ) : (
                 <div className="owner-result"><BadgeCheck size={18} /><span>On-chain owner<strong>{ownerId}</strong></span></div>
               ))}
-              {durableProfiles && ownerId && (
+              {error && <div className="studio-error" role="alert">{error}</div>}
+
+              {ownerId && !ownerMismatch && !unlocked && (
+                <div className="studio-unlock">
+                  <p><strong>Sign in to your profile.</strong> One NEP-413 signature, no gas and no transaction, and the editor opens on whatever {poolId} has published — ready to change.</p>
+                  <button className="primary-action" type="button" onClick={() => void unlockEditor()} disabled={unlocking}>
+                    {unlocking ? <><LoaderCircle className="spin" size={18} /> Waiting for your wallet…</> : <><ShieldCheck size={18} /> {signedAccountId ? 'Sign to open the editor' : 'Connect owner wallet'}</>}
+                  </button>
+                </div>
+              )}
+
+              {unlocked && durableProfiles && ownerId && (
                 <div className="owner-reach">
                   <span>Shared-profile reach</span>
                   {eventTotals ? (
@@ -499,11 +582,13 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
                   )}
                 </div>
               )}
-              {loadedExisting && <p className="studio-loaded">Loaded this pool’s published profile. Edit anything below, then sign again to replace it.</p>}
-              {serviceFailures.profile && (
+              {unlocked && loadedExisting && <p className="studio-loaded">Loaded this pool’s published profile. Change anything below, then sign once more to replace it.</p>}
+              {unlocked && !loadedExisting && <p className="studio-loaded">{poolId} has nothing published yet. Fill this in and sign to put it live.</p>}
+              {unlocked && serviceFailures.profile && (
                 <p className="studio-loaded warning" role="status">Could not reach the profile service, so any profile you have already published was not loaded. Anything you sign now would replace it — wait until the service answers before saving.</p>
               )}
 
+              {unlocked && (<>
               <div className="two-fields">
                 <label>Profile headline<input value={fields.title} onChange={(event) => setFields({ ...fields, title: event.target.value })} placeholder="The independent operator" maxLength={54} /></label>
                 <label>Short tagline<input value={fields.tagline} onChange={(event) => setFields({ ...fields, tagline: event.target.value })} placeholder="What makes your pool worth a right swipe?" maxLength={96} /></label>
@@ -636,7 +721,21 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
                         {uploadingId === item.id ? <><LoaderCircle className="spin" size={13} /> {Math.round(uploadProgress * 100)}%</> : <><Upload size={13} /> Upload</>}
                       </label>
                     </div>
-                      <input data-control={`url-${item.id}`} aria-label={`Profile media URL ${index + 1}`} maxLength={MAX_URL_LENGTH} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
+                      {/*
+                        An uploaded file's address belongs to the service, not to
+                        the owner. Printing api.nearstake.date/media/<uuid> in an
+                        editable field read like something they were supposed to
+                        understand, or fix. A pasted link is theirs, so it stays
+                        a field they can edit.
+                      */}
+                      {item.source === 'upload' ? (
+                        <p className="media-uploaded" title={item.url}>
+                          <Check size={13} /> {item.kind === 'video' ? 'Uploaded video' : 'Uploaded photo'}
+                          <small>Upload again to replace it, or remove the item to paste a link instead.</small>
+                        </p>
+                      ) : (
+                        <input data-control={`url-${item.id}`} aria-label={`Profile media URL ${index + 1}`} maxLength={MAX_URL_LENGTH} value={item.url} onChange={(event) => setMedia((items) => items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry))} placeholder="https://… or upload a file" />
+                      )}
                     </div>
                   </li>
                 ))}
@@ -644,7 +743,6 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
               </div>
               {uploadError && <div className="studio-error" role="alert">{uploadError}</div>}
 
-              {error && <div className="studio-error" role="alert">{error}</div>}
               {saved && <div className="studio-success"><BadgeCheck size={18} /> {durableProfiles ? 'Signed profile published by the profile service.' : 'Signed profile saved to this browser.'}</div>}
               {saved && (
                 <div className="studio-share">
@@ -657,8 +755,9 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
               )}
 
               <button className="primary-action" type="button" onClick={() => void proveAndSave()} disabled={!ownerId || signing || ownerMismatch}>
-                {signing ? <><LoaderCircle className="spin" size={18} /> Verifying signature…</> : <><ShieldCheck size={18} /> {signedAccountId ? 'Prove ownership & save' : 'Connect owner wallet'}</>}
+                {signing ? <><LoaderCircle className="spin" size={18} /> Verifying signature…</> : <><ShieldCheck size={18} /> Sign and publish changes</>}
               </button>
+              </>)}
             </div>
       </div>
     </main>

@@ -593,6 +593,12 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .media-order button:disabled { opacity: .35; cursor: not-allowed; }
 .media-order .remove-media { border-color: rgba(240,78,53,.45); color: var(--tomato); }
 .media-order .remove-media:hover { background: var(--error-soft); }
+.media-uploaded { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; min-height: 44px; padding: 6px 11px; border: 1px solid var(--line); background: var(--paper); font-size: 11px; }
+.media-uploaded svg { color: var(--moss); flex: none; }
+.media-uploaded small { flex-basis: 100%; color: var(--muted); font-size: 10px; }
+.studio-unlock { margin: -4px 0 20px; padding: 16px 18px; border: 1px solid var(--ink); background: rgba(255,250,240,.55); }
+.studio-unlock p { margin: 0 0 14px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.studio-unlock strong { color: var(--ink); }
 .media-empty { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 14px; border: 1px dashed var(--line); color: var(--muted); font-size: 11px; line-height: 1.5; }
 .media-empty svg { flex: none; }
 .media-kind { display: flex; }

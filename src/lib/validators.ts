@@ -372,6 +372,8 @@ function toProfile(
     uptime: performancePercent(validator),
     feePercent: metadata?.feePercent,
     grossApyPercent: rewardApy,
+    endorsementsProduced: validator.num_produced_endorsements ?? 0,
+    endorsementsExpected: validator.num_expected_endorsements ?? 0,
     blocksProduced: validator.num_produced_blocks,
     blocksExpected: validator.num_expected_blocks,
     chunksProduced: validator.num_produced_chunks,
