@@ -265,7 +265,7 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  // Client-side routes (/plan, /control, /control/positions) have no file behind
+  // Client-side routes (/plan, /control, /control/positions, /studio) have no file behind
   // them. A path carrying a file extension is not one of those — it is asking
   // for a file that does not exist, and answering with the app shell made
   // /robots.txt and /sitemap.xml return HTML under a 200, which is worse than

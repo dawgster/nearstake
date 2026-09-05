@@ -36,9 +36,17 @@ describe('validator share links', () => {
 
 describe('view routing', () => {
   it('round-trips every known view', () => {
-    for (const view of ['discover', 'plan', 'control', 'control-positions'] as const) {
+    for (const view of ['discover', 'plan', 'control', 'control-positions', 'studio'] as const) {
       expect(viewFromPath(pathForView(view))).toBe(view);
     }
+  });
+
+  it('routes /studio to the owner studio page', () => {
+    // The studio was a modal over the deck; it is a page now, so the URL has to
+    // survive a reload and a shared link rather than resolving to discovery.
+    expect(viewFromPath('/studio')).toBe('studio');
+    expect(viewFromPath('/studio/')).toBe('studio');
+    expect(pathForView('studio')).toBe('/studio');
   });
 
   it('lands the old /portfolio links on the tab that replaced that page', () => {
@@ -55,7 +63,7 @@ describe('view routing', () => {
 
 describe('isKnownPath', () => {
   it('recognises every route the app actually serves', () => {
-    for (const path of ['/', '/plan', '/control', '/control/positions', '/portfolio', '/validator/aurora.pool.near', '/mix/abcd1234']) {
+    for (const path of ['/', '/plan', '/control', '/control/positions', '/studio', '/portfolio', '/validator/aurora.pool.near', '/mix/abcd1234']) {
       expect(isKnownPath(path)).toBe(true);
     }
   });
@@ -68,7 +76,7 @@ describe('isKnownPath', () => {
   it('rejects paths the app has no route for', () => {
     // viewFromPath answers "discover" for all of these, which is the right
     // landing behaviour but makes a typo look like an ordinary visit.
-    for (const path of ['/studio', '/nonexistent-page', '/control/nope', '/mix/not-hex']) {
+    for (const path of ['/nonexistent-page', '/control/nope', '/mix/not-hex']) {
       expect(isKnownPath(path)).toBe(false);
       expect(viewFromPath(path)).toBe('discover');
     }

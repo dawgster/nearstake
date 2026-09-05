@@ -5,6 +5,7 @@ const PATHS: Record<DiscoveryView, string> = {
   plan: '/plan',
   control: '/control',
   'control-positions': '/control/positions',
+  studio: '/studio',
 };
 
 /**
