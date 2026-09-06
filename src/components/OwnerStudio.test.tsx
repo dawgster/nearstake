@@ -22,6 +22,9 @@ vi.mock('near-connect-hooks', () => ({ useNearWallet: vi.fn() }));
 
 vi.mock('@/lib/validators', () => ({
   getPoolOwner: vi.fn(),
+  // The account field's suggestions. Empty here: these tests type ids in full,
+  // and the field is free text with or without a list behind it.
+  fetchPoolAccountIds: vi.fn(async () => []),
   readOnlyNear: { getAccessKey: vi.fn(async () => ({ permission: 'FullAccess' })) },
 }));
 

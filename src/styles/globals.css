@@ -596,6 +596,27 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .studio-form input:focus, .studio-form textarea:focus { border-color: var(--ink); box-shadow: 0 0 0 2px var(--saffron); }
 .inline-field { display: flex; }
 .inline-field input { margin-right: -1px; }
+/* Account field with suggestions. The wrapper is the positioning context and
+   carries the flex sizing the bare input used to, so the Check button beside it
+   keeps its place. */
+.pool-autocomplete { position: relative; flex: 1; min-width: 0; }
+.pool-options {
+  position: absolute; z-index: var(--z-sticky); top: 100%; left: 0; right: 0;
+  margin: 2px 0 0; padding: 0; list-style: none;
+  max-height: 240px; overflow-y: auto; scrollbar-width: thin;
+  border: 1px solid var(--ink); background: var(--surface);
+  box-shadow: 4px 5px 0 rgba(20,20,17,.14);
+}
+/* The label around this field is uppercase mono; an account id is neither. */
+.pool-options li {
+  min-height: 38px; padding: 11px 12px;
+  font-family: var(--mono); font-size: 11px; line-height: 1.4; text-transform: none; letter-spacing: 0;
+  color: var(--ink); cursor: pointer;
+  /* Account ids run long and the field is only 240px wide on a phone. */
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pool-options li + li { border-top: 1px solid var(--line); }
+.pool-options li.active { background: var(--saffron); }
 .inline-field button { margin-top: 7px; min-width: 80px; min-height: 44px; border: 1px solid var(--ink); background: var(--saffron); font-size: 11px; font-weight: 700; cursor: pointer; display: grid; place-items: center; }
 .two-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .owner-result { display: flex; align-items: center; gap: 9px; margin: -4px 0 18px; padding: 10px 12px; border: 1px solid rgba(85,115,61,.35); background: #e2ead9; }

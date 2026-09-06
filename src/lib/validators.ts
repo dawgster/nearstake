@@ -550,6 +550,27 @@ export async function fetchSharedValidators(accountIds: string[]): Promise<Recor
   return result;
 }
 
+/**
+ * Every pool-shaped account in the current validator set, largest stake first.
+ *
+ * For the studio's account field, which is a free-text input with suggestions
+ * rather than a picker — so this deliberately skips the health, band and
+ * capture-coalition filtering the deck applies. An owner whose pool is slashed,
+ * or is one of the biggest on the network, still has a profile to edit. An
+ * empty list on failure is correct: the field keeps working without it.
+ */
+export async function fetchPoolAccountIds(): Promise<string[]> {
+  try {
+    const response = await readOnlyNear.rpc.call<ValidatorsResponse>('validators', [null]);
+    return response.current_validators
+      .filter((validator) => validator.account_id.includes('.pool'))
+      .sort((a, b) => (BigInt(a.stake) > BigInt(b.stake) ? -1 : 1))
+      .map((validator) => validator.account_id);
+  } catch {
+    return [];
+  }
+}
+
 export async function getPoolOwner(poolId: string) {
   const ownerId = await readOnlyNear.view<string>(poolId, 'get_owner_id', {});
   if (!ownerId) throw new Error('This account did not return a staking pool owner.');

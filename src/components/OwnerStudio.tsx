@@ -8,7 +8,8 @@ import { loadPublishedProfiles, MAX_URL_LENGTH, profileServiceConfigured, publis
 import { isLocalMediaUrl, putLocalMedia } from '@/lib/localMedia';
 import { uploadProfileMedia, validateMediaFile } from '@/lib/mediaUpload';
 import { PROFILE_API_BASE_URL } from '@/config';
-import { getPoolOwner, readOnlyNear } from '@/lib/validators';
+import { fetchPoolAccountIds, getPoolOwner, readOnlyNear } from '@/lib/validators';
+import { PoolAutocomplete } from '@/components/PoolAutocomplete';
 import type { ProfileMedia, SavedValidatorProfile } from '@/types';
 
 interface OwnerStudioProps {
@@ -86,6 +87,9 @@ function mediaSourceOf(url: string): MediaRow['source'] {
 export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
   const { signedAccountId, signIn, signNEP413Message } = useNearWallet();
   const [poolId, setPoolId] = useState('');
+  // Suggestions for the account field. Failure is silent by design: the field is
+  // free text either way, so a list that never arrives costs nothing.
+  const [poolOptions, setPoolOptions] = useState<string[]>([]);
   const [ownerId, setOwnerId] = useState('');
   // Reading the owner is not the same as being the owner. The check used to
   // report "ON-CHAIN OWNER x" on a green success panel and leave the save
@@ -138,6 +142,14 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
   const [unlocking, setUnlocking] = useState(false);
   const durableProfiles = profileServiceConfigured();
   const shareUrl = poolId && saved ? `${window.location.origin}/validator/${encodeURIComponent(poolId)}` : '';
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPoolAccountIds().then((ids) => {
+      if (!cancelled) setPoolOptions(ids);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // A file dropped anywhere the studio does not handle would otherwise be opened
   // by the browser, replacing the page and every unsaved field on it. Swallow
@@ -546,7 +558,17 @@ export function OwnerStudio({ onBack, onSaved }: OwnerStudioProps) {
         </aside>
 
             <div className="studio-form">
-              <label>Staking pool account<div className="inline-field"><input value={poolId} onChange={(event) => { setPoolId(event.target.value); setOwnerId(''); }} placeholder="your-pool.poolv1.near" /><button type="button" onClick={() => void checkOwnership()} disabled={checking} aria-label="Check pool owner" aria-busy={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button></div></label>
+              <label>Staking pool account<div className="inline-field">
+                <PoolAutocomplete
+                  value={poolId}
+                  options={poolOptions}
+                  placeholder="your-pool.poolv1.near"
+                  aria-label="Staking pool account"
+                  onChange={(next) => { setPoolId(next); setOwnerId(''); }}
+                  onSubmit={() => void checkOwnership()}
+                />
+                <button type="button" onClick={() => void checkOwnership()} disabled={checking} aria-label="Check pool owner" aria-busy={checking}>{checking ? <LoaderCircle className="spin" size={16} /> : 'Check'}</button>
+              </div></label>
 
               {ownerId && (ownerMismatch ? (
                 <div className="owner-result mismatch">
