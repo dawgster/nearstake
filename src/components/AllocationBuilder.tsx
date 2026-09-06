@@ -532,6 +532,24 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
             <button type="button" onClick={() => setWeights(evenWeights(Object.keys(weights)))}>Even split</button>
           </div>
 
+          {/* Above the rows, not under them: at the foot of the list it read as
+              a footnote to the mix rather than something you can add to it. */}
+          {creatorValidator && !validators.some((validator) => validator.accountId === creatorValidator.accountId) && (
+            <div className="creator-suggestion">
+              <div>
+                <small>A little louder? This one is ours.</small>
+                <p>Let’s turn the mix up to 11 with <strong>{creatorValidator.accountId}</strong>.</p>
+                <em>NearStake’s creator pool · optional and never preselected.</em>
+              </div>
+              <button type="button" onClick={() => void addCreatorPool()} disabled={creatorSuggestionStatus === 'checking' || Object.keys(weights).length >= maxValidators}>
+                <span>{creatorSuggestionStatus === 'checking' ? <LoaderCircle className="spin" size={16} /> : <Plus size={17} />}</span>
+                {Object.keys(weights).length >= maxValidators ? 'Mix is at capacity' : creatorSuggestionStatus === 'checking' ? 'Checking pool…' : 'Turn it up to 11'}
+              </button>
+              {Object.keys(weights).length >= maxValidators && <p className="creator-suggestion-note">The mix holds {maxValidators} validators, the most that whole-percentage weights allow. Remove one to add this pool.</p>}
+              {creatorSuggestionStatus === 'error' && <p className="creator-suggestion-error" role="alert">Pool compatibility could not be verified. Nothing was added.</p>}
+            </div>
+          )}
+
           <div className="weight-list">
             {validators.filter((validator) => weights[validator.accountId] !== undefined).map((validator, index) => {
               const directAllocation = directPlan.allocations.find((item) => item.validatorId === validator.accountId);
@@ -574,22 +592,6 @@ export function AllocationBuilder({ validators, creatorValidator, maxValidators,
               );
             })}
           </div>
-
-          {creatorValidator && !validators.some((validator) => validator.accountId === creatorValidator.accountId) && (
-            <div className="creator-suggestion">
-              <div>
-                <small>A little louder? This one is ours.</small>
-                <p>Let’s turn the mix up to 11 with <strong>{creatorValidator.accountId}</strong>.</p>
-                <em>NearStake’s creator pool · optional and never preselected.</em>
-              </div>
-              <button type="button" onClick={() => void addCreatorPool()} disabled={creatorSuggestionStatus === 'checking' || Object.keys(weights).length >= maxValidators}>
-                <span>{creatorSuggestionStatus === 'checking' ? <LoaderCircle className="spin" size={16} /> : <Plus size={17} />}</span>
-                {Object.keys(weights).length >= maxValidators ? 'Mix is at capacity' : creatorSuggestionStatus === 'checking' ? 'Checking pool…' : 'Turn it up to 11'}
-              </button>
-              {Object.keys(weights).length >= maxValidators && <p className="creator-suggestion-note">The mix holds {maxValidators} validators, the most that whole-percentage weights allow. Remove one to add this pool.</p>}
-              {creatorSuggestionStatus === 'error' && <p className="creator-suggestion-error" role="alert">Pool compatibility could not be verified. Nothing was added.</p>}
-            </div>
-          )}
         </section>
 
         <aside className="review-panel">

@@ -472,7 +472,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .weight-main input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--ink); background: var(--tomato); }
 .weight-row output { font-family: var(--serif); font-size: 20px; text-align: right; }
 .remove-weight { border: 0; background: transparent; font-size: 18px; color: var(--muted); cursor: pointer; }
-.creator-suggestion { margin-top: 18px; padding: 15px 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(20,20,17,.035); display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px 18px; color: var(--muted); }
+.creator-suggestion { margin: 0 0 16px; padding: 15px 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(20,20,17,.035); display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px 18px; color: var(--muted); }
 .creator-suggestion small, .creator-suggestion em { display: block; font-size: 10px; font-style: normal; }
 .creator-suggestion small { font-family: var(--mono); }
 .creator-suggestion p { margin: 4px 0; font-size: 11px; line-height: 1.5; }
