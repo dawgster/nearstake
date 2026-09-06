@@ -92,7 +92,13 @@ if (process.env.SMOKE_SKIP_CHAIN) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      profile: { poolId: POOL_ID, ownerId: OWNER_ID, ...profileFields, signature: signatureForFinal, publicKey },
+      // The cover the signature does NOT cover, set to somewhere else entirely.
+      // The server must derive it from the signed gallery and drop this.
+      profile: {
+        poolId: POOL_ID, ownerId: OWNER_ID, ...profileFields,
+        mediaUrl: 'https://attacker.example/hijacked.png', mediaKind: 'video',
+        signature: signatureForFinal, publicKey,
+      },
       message: signedMessage,
       nonceBase64: challenge.nonceBase64,
       nonceId: challenge.nonceId,
@@ -101,6 +107,8 @@ if (process.env.SMOKE_SKIP_CHAIN) {
   });
   const published = await publishResponse.json();
   assert(publishResponse.ok && published.profile?.poolId === POOL_ID, 'profile published');
+  assert(published.profile.mediaUrl === profileFields.media[0].url, 'cover comes from the signed gallery, not the request body');
+  assert(published.profile.mediaKind === profileFields.media[0].kind, 'cover kind comes from the signed gallery too');
 
   const listResponse = await fetch(`${BASE_URL}/v1/validator-profiles`);
   const list = await listResponse.json();

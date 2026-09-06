@@ -138,7 +138,8 @@ function validateProfilePayload(profile, { allowLocalHttp = false } = {}) {
     const value = profile[field];
     if (value !== undefined && (typeof value !== 'string' || value.length > limit)) return `profile.${field} exceeds ${limit} characters.`;
   }
-  if (profile.mediaUrl !== undefined && typeof profile.mediaUrl !== 'string') return 'profile.mediaUrl must be a string.';
+  // No check for `mediaUrl` or `mediaKind`: publish derives both from the
+  // signed `media` gallery and ignores whatever the body carried.
   if (!Array.isArray(profile.media ?? [])) return 'profile.media must be an array.';
   if ((profile.media?.length ?? 0) > MAX_MEDIA_ITEMS) return `profile.media is capped at ${MAX_MEDIA_ITEMS} items.`;
   for (const item of profile.media ?? []) {
@@ -254,12 +255,21 @@ app.post('/v1/validator-profiles', rateLimit('publish', 20, 60 * 60 * 1000), asy
       return;
     }
 
+    // The cover is derived from the signed gallery, never read from the request
+    // body. It is the image and video a delegator actually sees on the card, so
+    // it is the last field that should be taking the caller's word for itself —
+    // and `media` is covered by the signature checked above, while a `mediaUrl`
+    // sent alongside it would not be. Deriving it also puts the cover behind the
+    // HTTPS, length and kind checks that every gallery entry already passes.
+    const cover = (profile.media ?? [])[0];
     const published = {
       ...profile,
       title: (profile.title || '').slice(0, FIELD_LIMITS.title),
       tagline: (profile.tagline || '').slice(0, FIELD_LIMITS.tagline),
       bio: (profile.bio || '').slice(0, FIELD_LIMITS.bio),
       funFact: (profile.funFact || '').slice(0, FIELD_LIMITS.funFact),
+      mediaUrl: cover?.url ?? '',
+      mediaKind: cover?.kind ?? 'image',
       verifiedAt: new Date().toISOString(),
       publication: 'remote',
     };
