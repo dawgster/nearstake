@@ -3,6 +3,12 @@ declare module '*.module.css';
 declare module '*.module.scss';
 declare module '*.module.sass';
 
+// Raw file contents, for tests that assert on the stylesheet itself.
+declare module '*?raw' {
+  const content: string;
+  export default content;
+}
+
 // Image declarations
 declare module '*.svg';
 declare module '*.png';

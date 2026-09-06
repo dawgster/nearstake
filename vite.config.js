@@ -51,6 +51,10 @@ export default defineConfig({
       VITE_VALIDATOR_HISTORY_API_BASE_URL: '',
     },
     setupFiles: ['./src/test/setup.ts'],
+    // globals.css is asserted on directly by src/styles/yellowSurfaces.test.ts.
+    // Without this vitest hands a `?raw` import of it back as an empty string,
+    // and a guard that parses nothing passes for the wrong reason.
+    css: true,
     restoreMocks: true,
     // service/ has its own node:test suite (`npm test` inside service/).
     exclude: [...configDefaults.exclude, 'service/**'],
