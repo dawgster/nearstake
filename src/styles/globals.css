@@ -111,7 +111,10 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 }
 
 .intro-column, .shortlist-column { min-width: 0; }
-.intro-column { align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding: 25px 0; }
+/* Starts level with the deck heading and the shortlist rule beside it. The 25px
+   of vertical padding was invisible while all three columns were centred; with
+   the other two top-aligned it just dropped this one 25px down the page. */
+.intro-column { align-self: stretch; display: flex; flex-direction: column; justify-content: flex-start; }
 .live-label { font-family: var(--mono); text-transform: uppercase; letter-spacing: .08em; font-size: 10px; display: flex; align-items: center; gap: 8px; margin-bottom: 24px; }
 .live-label > span { width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; }
 .live-label > span.live { background: #44a75d; border: 0; box-shadow: 0 0 0 4px rgba(68,167,93,.13); animation: pulse 2s infinite; }
