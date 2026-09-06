@@ -124,7 +124,11 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .kicker { font-family: var(--mono); text-transform: uppercase; letter-spacing: .1em; font-size: 10px; margin: 0 0 13px; color: var(--muted); }
 .capture-card { max-width: 405px; display: grid; grid-template-columns: 62px 1fr; gap: 15px; align-items: center; border: 1px solid var(--ink); background: var(--surface); padding: 13px 15px; margin: -14px 0 27px; box-shadow: 4px 4px 0 rgba(20,20,17,.1); }
 .capture-icon { width: 58px; height: 58px; border-radius: 50%; background: var(--saffron); border: 1px solid var(--ink); display: grid; place-items: center; position: relative; }
-.capture-icon span { position: absolute; font-family: var(--mono); font-size: 10px; bottom: 7px; right: 7px; background: var(--ink); color: #fff; border-radius: 999px; padding: 2px 4px; }
+/* Sits on the circle's lower-right edge, the way a badge sits on an avatar.
+   Inset inside the circle it overlapped the icon by 9px, and a square badge
+   inset from a round bounding box lands its corner on the curve — which is what
+   made the position read as arbitrary. The ring separates it from the yellow. */
+.capture-icon span { position: absolute; bottom: -4px; right: -6px; display: grid; place-items: center; min-height: 17px; padding: 0 5px; border: 2px solid var(--surface); border-radius: 999px; background: var(--ink); color: #fff; font-family: var(--mono); font-size: 10px; line-height: 1; }
 .capture-card .kicker { margin-bottom: 2px; font-size: 10px; }
 .capture-card strong { display: block; font-family: var(--serif); font-size: 25px; font-weight: 400; line-height: 1; }
 .capture-card small { display: block; color: var(--muted); font-size: 11px; line-height: 1.45; margin-top: 5px; }
@@ -242,6 +246,9 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .match-chip-actions button:hover { background: var(--error-soft); color: var(--error-ink); }
 .shortlist-footer { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); }
 .shortlist-footer div { padding: 13px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+/* Mirrors the padding-left below. Without it the passed count sat flush against
+   the divider while the cell beside it kept 14px of air. */
+.shortlist-footer div:first-child { padding-right: 14px; }
 .shortlist-footer div + div { border-left: 1px solid var(--line); padding-left: 14px; }
 .shortlist-footer span { font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; }
 .shortlist-footer strong { font-family: var(--serif); font-weight: 400; font-size: 20px; }
@@ -287,7 +294,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 /* The kicker and the two meta controls share the first row; the headline gets
    the full width below them. Sharing one row with them left the serif title
    about 150px to set in, which broke it to one word per line. */
-.profile-story-head { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; column-gap: 15px; row-gap: 4px; }
+.profile-story-head { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; column-gap: 20px; row-gap: 4px; }
 .profile-story-head > div:first-child { display: contents; }
 .profile-story-head .kicker { grid-area: 1 / 1; margin: 0; }
 .profile-story-head h3 { grid-area: 2 / 1 / auto / -1; margin: 0; max-width: 560px; font-family: var(--serif); font-size: 31px; line-height: 1.02; font-weight: 400; }
@@ -301,6 +308,9 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .full-stat-grid > div:first-child { padding-left: 0; }
 .full-stat-grid > div:last-child { border: 0; padding-right: 0; }
 .full-stat-grid > div > span, .story-section > span, .production-grid > div > span { display: block; font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
+/* About / Fun fact / Good match for head their own sections, so they carry a
+   heading's weight rather than a caption's grey. */
+.story-section > span { color: var(--ink); font-weight: 700; letter-spacing: .06em; }
 .full-stat-grid strong { display: block; font-size: 18px; letter-spacing: -.04em; white-space: nowrap; }
 /* The third cell's caption is plain <small>; without this it rendered as 13px
    body copy next to the 9px mono note in the cell beside it. */
@@ -309,6 +319,11 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .full-stat-grid .network-share { min-height: 25px; align-self: start; margin-top: 8px; padding: 4px 8px; }
 .full-stat-grid .network-share b { font-size: 12px; }
 .full-stat-grid .network-share span { font-size: 11px; }
+/* Clears the close button pinned to the modal's top-right corner: the button
+   used to sit directly under the circle with 9px between them. Only the head's
+   first row needs this, so it lives on the button rather than the head — the
+   headline below spans the full width either way. */
+.profile-story-head .share-profile { margin-right: 52px; }
 .share-profile { grid-area: 1 / 3; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; box-shadow: 3px 3px 0 var(--ink); transition: transform .15s ease, box-shadow .15s ease, background .15s ease; white-space: nowrap; }
 .share-profile:hover { background: var(--meta-lime); }
 .share-profile:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--ink); }
@@ -877,7 +892,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .intro-copy > p { font-size: 14px; margin: 0; max-width: 165px; line-height: 1.5; }
   .capture-card { margin: 18px 0 0; max-width: none; grid-template-columns: 48px 1fr; padding: 10px 11px; }
   .capture-icon { width: 44px; height: 44px; }
-  .capture-icon span { bottom: 4px; right: 3px; }
+  .capture-icon span { bottom: -4px; right: -5px; }
   .capture-card strong { font-size: 21px; }
   .capture-card small { font-size: 11px; }
   .how-it-works, .chain-note { display: none; }
@@ -957,6 +972,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .profile-gallery { height: min(68vh, 570px); }
   /* The close button sits over the gallery here, so the head needs no clearance. */
   .profile-story { overflow: visible; padding: 28px 20px 35px; }
+  .profile-story-head .share-profile { margin-right: 0; }
   .profile-story-head h3 { font-size: 27px; }
   .story-verified { display: none; }
   .gallery-identity { left: 20px; right: 20px; bottom: 20px; }
