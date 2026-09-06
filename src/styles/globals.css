@@ -135,7 +135,10 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .chain-note svg { color: var(--moss); flex: none; }
 .chain-note p { font-size: 12px; line-height: 1.55; margin: 0; }
 
-.deck-column { align-self: stretch; display: flex; flex-direction: column; justify-content: center; min-width: 0; position: relative; }
+/* Top-aligned, not centred. The intro column is the taller of the two, so
+   centring the deck inside its row pushed the pass/shortlist buttons below the
+   fold on every laptop under ~1020px of viewport. */
+.deck-column { align-self: stretch; display: flex; flex-direction: column; justify-content: flex-start; min-width: 0; position: relative; }
 .deck-heading { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 12px; margin: 0 4px 14px; }
 .epoch-pulse { display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; border: 1px solid var(--line); background: var(--surface); font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); white-space: nowrap; }
 .epoch-pulse .epoch-track { display: inline-block; width: 42px; height: 4px; background: var(--paper-deep, #e8e1d2); overflow: hidden; }
@@ -148,7 +151,10 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .progress-track { height: 3px; background: rgba(20,20,17,.1); overflow: hidden; }
 .progress-track span { width: 100%; height: 100%; display: block; background: var(--tomato); transform-origin: left center; transition: transform 300ms var(--ease-out-quart); }
 .deck-shell { position: relative; padding-bottom: 82px; }
-.profile-card { height: min(670px, calc(100vh - 182px)); min-height: 570px; border: 1px solid rgba(20,20,17,.7); background: var(--surface); border-radius: 16px 16px 12px 12px; overflow: hidden; position: relative; z-index: 2; box-shadow: 8px 10px 0 rgba(20,20,17,.1); cursor: grab; transform-origin: 50% 96%; }
+/* 262px is what the card actually shares the viewport with: 76 topbar, 28+34
+   layout padding, 27+14 deck heading, 82 of swipe-button rail. The old 182
+   left the buttons hanging below the fold. */
+.profile-card { height: min(670px, calc(100vh - 262px)); min-height: 500px; border: 1px solid rgba(20,20,17,.7); background: var(--surface); border-radius: 16px 16px 12px 12px; overflow: hidden; position: relative; z-index: 2; box-shadow: 8px 10px 0 rgba(20,20,17,.1); cursor: grab; transform-origin: 50% 96%; }
 .card-behind { position: absolute; z-index: 0; inset: 13px 12px 72px; transform: rotate(3deg) translate(15px, 3px); opacity: .55; min-height: 0; height: auto; }
 .card-behind .card-media { height: 100%; }
 .card-media { height: 57%; min-height: 315px; background-size: cover; position: relative; color: #fff; overflow: hidden; }
@@ -162,14 +168,20 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .identity-block h2 { margin: 0; font-size: clamp(25px, 2.4vw, 35px); letter-spacing: -.04em; line-height: 1; overflow-wrap: anywhere; }
 .identity-block > p:last-child { margin: 10px 0 0; font-size: 13px; line-height: 1.4; color: rgba(255,255,255,.9); }
 .card-body { height: 43%; padding: 19px 22px 14px; display: flex; flex-direction: column; background: #fffaf0; position: relative; }
-.stat-row { display: grid; grid-template-columns: 1fr 1fr 1.18fr; border-bottom: 1px solid var(--line); padding-bottom: 15px; }
-.stat-row > div { padding: 0 11px; border-right: 1px solid var(--line); }
+.stat-row { display: grid; grid-template-columns: 1fr 1fr 1.18fr; grid-template-rows: auto auto auto; border-bottom: 1px solid var(--line); padding-bottom: 15px; }
+/* Subgrid so the three values share a row: without it a label that wraps to two
+   lines (narrow cards, long labels) pushes only its own number down and the row
+   reads as broken. */
+.stat-row > div { display: grid; grid-template-rows: subgrid; grid-row: span 3; padding: 0 11px; border-right: 1px solid var(--line); }
 .stat-row > div:first-child { padding-left: 0; }
 .stat-row > div:last-child { border: 0; padding-right: 0; }
-.stat-row span { display: block; font-family: var(--mono); font-size: 10px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+/* Scoped to the cell's own label. Unscoped, this also caught the <span> inside
+   the network-share pill and gave it a phantom 6px bottom margin, which pushed
+   the pill's text off its own centre line. */
+.stat-row > div > span { display: block; font-family: var(--mono); font-size: 10px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
 .stat-row strong { font-size: 16px; letter-spacing: -.04em; white-space: nowrap; }
 .fee-note { display: block; margin-top: 4px; font-family: var(--mono); font-size: 9px; text-transform: uppercase; color: var(--muted); letter-spacing: .02em; white-space: nowrap; }
-.network-share { width: fit-content; min-height: 22px; display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 3px 7px; border: 1px solid rgba(20,20,17,.72); border-radius: 999px; background: var(--saffron); color: var(--ink); font-family: var(--mono); line-height: 1; white-space: nowrap; }
+.network-share { width: fit-content; align-self: start; min-height: 22px; display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 3px 7px; border: 1px solid rgba(20,20,17,.72); border-radius: 999px; background: var(--saffron); color: var(--ink); font-family: var(--mono); line-height: 1; white-space: nowrap; }
 .network-share b { font-size: 10px; letter-spacing: -.03em; }
 .network-share span { display: inline; margin: 0; color: var(--ink); font-size: 10px; font-weight: 700; letter-spacing: .015em; text-transform: uppercase; }
 .network-share.pending { background: transparent; border-color: var(--line); }
@@ -202,7 +214,9 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .accent-saffron { --accent: var(--saffron); --accent-ink: var(--ink); }
 .mini-avatar, .match-number, .mix-pool-number { background: var(--accent); color: var(--accent-ink); }
 
-.shortlist-column { align-self: center; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 17px 0; max-width: 330px; width: 100%; justify-self: end; }
+/* Start-aligned with the deck beside it. Centred, its frame floated ~220px
+   below the top of both other columns. */
+.shortlist-column { align-self: start; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 17px 0; max-width: 330px; width: 100%; justify-self: end; }
 .shortlist-heading { display: flex; align-items: center; justify-content: space-between; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
 .shortlist-heading > div { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; }
 .shortlist-heading svg { color: var(--tomato); }
@@ -215,7 +229,9 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .match-chip { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .match-number { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-family: var(--mono); font-size: 11px; }
 .match-chip strong, .match-chip small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.match-chip strong { font-size: 10px; }
+/* The pool name is the heading of the chip; at 10px it set smaller than the
+   11px stat line under it. */
+.match-chip strong { font-size: 12px; }
 .match-chip small { font-family: var(--mono); color: #5e5b53; font-size: 11px; font-weight: 600; margin-top: 4px; }
 .match-chip-actions { display: flex; align-items: center; gap: 3px; }
 .match-verified { color: var(--moss); }
@@ -231,7 +247,7 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 .keyboard-hint { text-align: center; font-family: var(--mono); font-size: 10px; color: var(--muted); margin: 12px 0 0; }
 kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margin-right: 3px; font-family: var(--mono); background: rgba(255,255,255,.35); }
 
-.loading-card, .end-card { height: min(670px, calc(100vh - 182px)); min-height: 570px; border: 1px solid var(--ink); border-radius: 16px 16px 12px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 50px; text-align: center; background: var(--surface); box-shadow: 8px 10px 0 rgba(20,20,17,.08); }
+.loading-card, .end-card { height: min(670px, calc(100vh - 262px)); min-height: 500px; border: 1px solid var(--ink); border-radius: 16px 16px 12px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 50px; text-align: center; background: var(--surface); box-shadow: 8px 10px 0 rgba(20,20,17,.08); }
 .loading-card svg { color: var(--tomato); }
 .loading-card h2, .end-card h2 { margin: 18px 0 7px; font-size: 34px; letter-spacing: -.04em; }
 .loading-card p, .end-card > p { color: var(--muted); font-size: 12px; line-height: 1.55; max-width: 330px; }
@@ -262,21 +278,35 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .gallery-identity > p { margin: 0 0 4px; font-family: var(--serif); font-style: italic; font-size: 21px; }
 .gallery-identity h2 { margin: 0 0 12px; font-size: 35px; line-height: .95; letter-spacing: -.04em; overflow-wrap: anywhere; }
 .band-label { display: inline-flex; min-height: 27px; align-items: center; border: 1px solid rgba(255,255,255,.42); border-radius: 999px; background: rgba(0,0,0,.48); backdrop-filter: blur(8px); padding: 0 10px; font-family: var(--mono); font-size: 10px; text-transform: uppercase; }
-.profile-story { padding: 48px 38px 30px; overflow-y: auto; display: flex; flex-direction: column; }
-.profile-story-head { display: flex; gap: 15px; align-items: flex-start; justify-content: space-between; }
-.profile-story-head h3 { margin: 0; max-width: 440px; font-family: var(--serif); font-size: 31px; line-height: 1.02; font-weight: 400; }
-.story-verified { flex: none; display: flex; align-items: center; gap: 5px; color: var(--moss); font-family: var(--mono); font-size: 10px; text-transform: uppercase; padding-top: 2px; }
+/* 68px of head room, not 48: the close button is pinned over this corner of the
+   panel and Share profile used to run under the circle. */
+.profile-story { padding: 68px 38px 30px; overflow-y: auto; display: flex; flex-direction: column; }
+/* The kicker and the two meta controls share the first row; the headline gets
+   the full width below them. Sharing one row with them left the serif title
+   about 150px to set in, which broke it to one word per line. */
+.profile-story-head { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; column-gap: 15px; row-gap: 4px; }
+.profile-story-head > div:first-child { display: contents; }
+.profile-story-head .kicker { grid-area: 1 / 1; margin: 0; }
+.profile-story-head h3 { grid-area: 2 / 1 / auto / -1; margin: 0; max-width: 560px; font-family: var(--serif); font-size: 31px; line-height: 1.02; font-weight: 400; }
+.story-verified { grid-area: 1 / 2; flex: none; display: flex; align-items: center; gap: 5px; color: var(--moss); font-family: var(--mono); font-size: 10px; text-transform: uppercase; }
 .story-verified.chain { color: var(--cobalt); }
-.full-stat-grid { display: grid; grid-template-columns: 1.2fr 1fr .8fr; margin: 28px 0 25px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line); }
-.full-stat-grid > div { padding: 15px 12px; border-right: 1px solid var(--line); }
+.full-stat-grid { display: grid; grid-template-columns: 1.2fr 1fr .8fr; grid-template-rows: auto auto auto; margin: 28px 0 25px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line); }
+/* Subgrid keeps label / value / footnote on shared rows. "Epoch performance"
+   wraps to two lines where the others do not, and without this its number sat
+   13px below the two beside it. */
+.full-stat-grid > div { display: grid; grid-template-rows: subgrid; grid-row: span 3; padding: 15px 12px; border-right: 1px solid var(--line); }
 .full-stat-grid > div:first-child { padding-left: 0; }
 .full-stat-grid > div:last-child { border: 0; padding-right: 0; }
-.full-stat-grid span, .story-section > span, .production-grid span { display: block; font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
+.full-stat-grid > div > span, .story-section > span, .production-grid > div > span { display: block; font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
 .full-stat-grid strong { display: block; font-size: 18px; letter-spacing: -.04em; white-space: nowrap; }
-.full-stat-grid .network-share { min-height: 25px; margin-top: 8px; padding: 4px 8px; }
+/* The third cell's caption is plain <small>; without this it rendered as 13px
+   body copy next to the 9px mono note in the cell beside it. */
+.full-stat-grid > div > small { display: block; align-self: start; margin-top: 4px; font-family: var(--mono); font-size: 9px; line-height: 1.45; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+.full-stat-grid .stat-notes { align-self: start; min-width: 0; }
+.full-stat-grid .network-share { min-height: 25px; align-self: start; margin-top: 8px; padding: 4px 8px; }
 .full-stat-grid .network-share b { font-size: 12px; }
 .full-stat-grid .network-share span { font-size: 11px; }
-.share-profile { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 7px 11px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; box-shadow: 3px 3px 0 var(--ink); transition: transform .15s ease, box-shadow .15s ease, background .15s ease; white-space: nowrap; }
+.share-profile { grid-area: 1 / 3; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; box-shadow: 3px 3px 0 var(--ink); transition: transform .15s ease, box-shadow .15s ease, background .15s ease; white-space: nowrap; }
 .share-profile:hover { background: var(--meta-lime); }
 .share-profile:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--ink); }
 .story-section { padding: 0 0 18px; }
@@ -385,7 +415,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .rebalance-rail .primary-action { width: 100%; margin-top: 20px; background: var(--saffron); color: var(--ink); box-shadow: 4px 4px 0 rgba(255,255,255,.28); }
 .rail-fine-print { margin: 17px 0 0; color: rgba(255,255,255,.38); font-family: var(--mono); font-size: 10px; line-height: 1.55; }
 .watch-block { margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.15); }
-.watch-block button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--ink); background: var(--saffron); font-size: 11px; font-weight: 700; cursor: pointer; box-shadow: 3px 3px 0 rgba(0,0,0,.4); }
+.watch-block button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 13px; border: 1px solid var(--ink); background: var(--saffron); font-size: 11px; font-weight: 700; cursor: pointer; box-shadow: 3px 3px 0 rgba(0,0,0,.4); }
 .watch-block button:hover { background: var(--meta-lime); }
 .watch-note { margin: 7px 0 0; font-size: 10px; color: rgba(255,255,255,.45); }
 .watch-error { margin: 7px 0 0; font-size: 10px; color: var(--tomato); }
@@ -393,7 +423,9 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 
 /* Allocation builder */
 .plan-page { max-width: 1240px; margin: 0 auto; padding: 58px 38px 80px; }
-.plan-header { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 35px; align-items: end; margin-bottom: 28px; }
+/* Start-aligned like the control centre's hero: bottom-aligning left the back
+   link floating 200px below the top of the page with nothing beside it. */
+.plan-header { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 35px; align-items: start; margin-bottom: 28px; }
 .text-button { width: fit-content; border: 0; background: transparent; display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; padding: 7px 0; cursor: pointer; }
 .plan-header h1 { font-size: clamp(56px, 7vw, 96px); letter-spacing: -.04em; line-height: .82; margin: 0; }
 .plan-header > div:nth-child(2) > p:last-child { margin: 20px 0 0; color: var(--muted); font-size: 13px; }
@@ -480,8 +512,10 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .distribution-comparison details p { margin: 7px 0 0; }
 .distribution-comparison details p + p { padding-top: 7px; border-top: 1px solid var(--line); }
 .distribution-comparison .comparison-unavailable { margin-bottom: 0; }
-.impact-preview { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid var(--ink); background: #fffaf0; }
-.impact-preview > div { min-width: 0; padding: 11px 8px; border-right: 1px solid var(--line); text-align: center; }
+.impact-preview { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: auto auto auto; border: 1px solid var(--ink); background: #fffaf0; }
+/* Subgrid: "Active matches" fits on one line where the two labels beside it
+   wrap, and its number used to sit 13px above theirs. */
+.impact-preview > div { display: grid; grid-template-rows: subgrid; grid-row: span 3; min-width: 0; padding: 11px 8px; border-right: 1px solid var(--line); text-align: center; }
 .impact-preview > div:last-child { border-right: 0; }
 .impact-preview span, .impact-preview small { display: block; font-family: var(--mono); font-size: 10px; line-height: 1.3; color: var(--muted); text-transform: uppercase; }
 .impact-preview strong { display: block; margin: 4px 0 2px; font-family: var(--serif); font-size: 22px; font-weight: 400; }
@@ -521,7 +555,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
    spend real time here writing copy and ordering a gallery; a modal made that a
    temporary interruption of the deck, with no URL to return to. */
 .studio-page { max-width: 1240px; margin: 0 auto; padding: 58px 38px 80px; }
-.studio-header { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 35px; align-items: end; margin-bottom: 34px; }
+.studio-header { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 35px; align-items: start; margin-bottom: 34px; }
 .studio-header h1 { margin: 0; font-size: clamp(46px, 5.5vw, 78px); letter-spacing: -.04em; line-height: .86; }
 .studio-header h1 em { font-family: var(--serif); font-weight: 400; color: var(--tomato); }
 .studio-header > div:nth-child(2) > p:last-child { max-width: 560px; margin: 18px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
@@ -648,6 +682,11 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .control-tabs button[aria-selected="true"] .tab-count { background: var(--cobalt); }
 .drift-spread { margin: 6px 0 0; max-width: 330px; font-family: var(--mono); font-size: 10px; line-height: 1.45; color: var(--muted); }
 .control-grid { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(320px,.75fr); gap: 22px; align-items: start; }
+/* Growth takes both rows of the left column so drift and the inbox stack on the
+   right. Before this the inbox sat under growth and left a ~480x320 hole beside
+   it; the chart now grows into that space instead. */
+.growth-panel { grid-row: span 2; align-self: stretch; display: flex; flex-direction: column; }
+.growth-panel > .control-empty { flex: 1; }
 .control-panel { border: 1px solid var(--ink); background: #fffaf0; box-shadow: 5px 6px 0 rgba(20,20,17,.12); }
 .control-panel > header { min-height: 82px; padding: 18px 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--ink); }
 .control-panel > header .kicker { margin-bottom: 4px; }
@@ -688,7 +727,10 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .vote-health { border-top: 1px solid var(--line); padding: 12px 18px; display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; font-family: var(--mono); font-size: 10px; color: var(--muted); }
 .vote-health button { border: 0; background: transparent; text-decoration: underline; cursor: pointer; font-size: 10px; }
 .operation-list { padding: 5px 20px 20px; }
-.operation-row { display: grid; grid-template-columns: 28px minmax(0,1fr) 105px 45px; gap: 11px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--line); }
+/* 120px, not 105: "needs verification" is the longest status and it wrapped.
+   52px, not 45: the receipt link and the dismiss button are 24 + 19 + 4 wide
+   and stacked on top of each other. */
+.operation-row { display: grid; grid-template-columns: 28px minmax(0,1fr) 120px 52px; gap: 11px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .operation-status { width: 27px; height: 27px; border-radius: 50%; background: var(--paper); display: grid; place-items: center; }
 .status-finalized .operation-status { color: var(--moss); background: #dcebd5; }
 .status-failed .operation-status, .status-unknown .operation-status { color: var(--tomato); background: #f8dfd9; }
@@ -772,7 +814,11 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .mix-pool-row { grid-template-columns: 30px minmax(0,1fr) auto; }
   .mix-sparkline { display: none; }
 }
-.growth-panel .growth-chart .growth-sparkline { display: block; width: 100%; height: 90px; color: var(--ink); }
+/* The chart had no padding of its own, so the line and its meta row ran flush
+   into the panel's border — and on a phone the totals ran straight out of the
+   card. It matches the padding of the drift and activity lists beside it. */
+.growth-chart { flex: 1; display: flex; flex-direction: column; padding: 14px 20px 18px; }
+.growth-panel .growth-chart .growth-sparkline { display: block; width: 100%; flex: 1 1 auto; min-height: 90px; height: 90px; color: var(--ink); }
 .growth-panel .growth-chart .growth-sparkline .spark-up { color: var(--moss); }
 .growth-panel .growth-chart .growth-sparkline .spark-down { color: var(--tomato); }
 .growth-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
@@ -833,6 +879,16 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .capture-card small { font-size: 11px; }
   .how-it-works, .chain-note { display: none; }
   .deck-column { width: 100%; align-self: auto; }
+  /* Four items on one row do not fit a phone: the match count broke to three
+     lines and the progress bar was squeezed to zero width. Two rows of two. */
+  .deck-heading { grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 9px 12px; margin: 0 0 12px; }
+  .deck-heading > div:first-child { grid-area: 1 / 1; min-width: 0; }
+  .deck-heading > small { grid-area: 1 / 2; text-align: right; }
+  .deck-heading > .epoch-pulse { grid-area: 2 / 1; justify-self: start; }
+  .deck-heading > .progress-track { grid-area: 2 / 2; align-self: center; min-width: 92px; }
+  /* Both pills wrapped to two lines inside their own rounded shape. */
+  .card-topline { gap: 7px; }
+  .rank-pill, .chain-pill { min-width: 0; padding: 0 9px; font-size: 10px; white-space: nowrap; overflow: hidden; }
   .profile-card, .loading-card, .end-card { height: 635px; min-height: 0; }
   .card-media { height: 57%; min-height: 0; }
   .card-body { height: 43%; }
@@ -896,6 +952,7 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .profile-modal-backdrop { padding: 0; place-items: stretch; }
   .full-profile { width: 100%; height: 100dvh; display: block; overflow-y: auto; border: 0; box-shadow: none; background: var(--paper); }
   .profile-gallery { height: min(68vh, 570px); }
+  /* The close button sits over the gallery here, so the head needs no clearance. */
   .profile-story { overflow: visible; padding: 28px 20px 35px; }
   .profile-story-head h3 { font-size: 27px; }
   .story-verified { display: none; }
@@ -922,10 +979,11 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
   .control-metrics > div:nth-child(2) { border-right: 0; }
   .control-metrics strong { font-size: 27px; }
   .control-grid { grid-template-columns: 1fr; }
+  .growth-panel { grid-row: auto; }
   .activity-panel { grid-column: 1; }
   .drift-row { grid-template-columns: minmax(0,1fr) 65px; }
   .drift-row > em { grid-column: 1 / -1; text-align: left; margin-top: -6px; }
-  .operation-row { grid-template-columns: 27px minmax(0,1fr) 34px; }
+  .operation-row { grid-template-columns: 27px minmax(0,1fr) 52px; }
   .operation-row > em { grid-column: 2; grid-row: 2; text-align: left; padding: 0; }
   .operation-links { grid-column: 3; grid-row: 1 / 3; }
   .control-connect > .text-button { top: 27px; left: 14px; }
@@ -945,8 +1003,16 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 
 @media (max-width: 390px) {
   .profile-card, .loading-card, .end-card { height: 585px; }
+  .rank-pill, .chain-pill { padding: 0 8px; font-size: 9px; }
   .identity-block h2 { font-size: 21px; }
   .stat-row strong { font-size: 13px; }
+  /* The pill cannot wrap, so its width is the floor of the stat row's third
+     column. At full size that floor is wider than a 320px card, and the row
+     pushed out through the card's right edge. */
+  .card-body { padding: 16px 18px 12px; }
+  .stat-row > div { padding: 0 7px; }
+  .stat-row .network-share { gap: 4px; padding: 3px 6px; }
+  .stat-row .network-share b, .stat-row .network-share span { font-size: 9px; }
   .profile-details dl { gap: 6px 10px; }
 }
 
