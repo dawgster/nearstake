@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AnimatePresence, motion, type Variants } from 'motion/react';
 import { ArrowRight, BadgeCheck, CircleAlert, Gauge, Heart, LoaderCircle, RotateCcw, ShieldCheck, ShieldHalf, Shuffle, Sparkles, X } from 'lucide-react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { NearSymbol } from '@/components/NearSymbol';
 import { SwipeCard } from '@/components/SwipeCard';
 import { WalletButton } from '@/components/WalletButton';
 import { MAX_USEFUL_FEE_PERCENT, SHORTLIST_MAX, SHORTLIST_TARGET } from '@/config';
@@ -591,7 +592,7 @@ function RouteLoading({ label }: { label: string }) {
 function TopBar({ onOpenStudio, onOpenControl }: { onOpenStudio: () => void; onOpenControl: () => void }) {
   return (
     <header className="topbar">
-      <a className="brand" href="/" aria-label="NearStake home"><span className="brand-mark">N</span><span>NEAR<em>STAKE</em></span></a>
+      <a className="brand" href="/" aria-label="NearStake home"><span className="brand-mark"><NearSymbol /></span><span>NEAR<em>STAKE</em></span></a>
       <div className="topbar-center"><span>Sexy validators <b>NEAR</b> you</span><Sparkles size={14} /></div>
       <nav>
         <button className="control-link" type="button" aria-label="Control center" onClick={onOpenControl}><Gauge size={15} /><span>Control center</span></button>

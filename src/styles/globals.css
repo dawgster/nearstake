@@ -87,7 +87,12 @@ input::placeholder, textarea::placeholder { color: #5e5b53; opacity: 1; }
 
 .brand { display: inline-flex; align-items: center; gap: 10px; width: fit-content; font-weight: 800; font-size: 16px; letter-spacing: -.04em; }
 .brand em { font-style: normal; color: var(--tomato); }
-.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; background: var(--ink); color: var(--paper); border-radius: 50% 50% 48% 52% / 55% 44% 56% 45%; font-family: var(--serif); font-style: italic; font-size: 22px; transform: rotate(-7deg); }
+.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; background: var(--ink); color: var(--paper); border-radius: 50% 50% 48% 52% / 55% 44% 56% 45%; transform: rotate(-7deg); }
+/* The blob keeps its tilt; the NEAR mark inside does not — a rotated logo reads
+   as a mistake rather than as character. The counter-rotation cancels the
+   parent's. `.near-symbol` is sized in `em` with a left margin for its usual job
+   as a currency suffix, and neither applies here. */
+.brand-mark .near-symbol { width: 19px; height: 19px; margin: 0; transform: rotate(7deg); }
 .topbar-center { display: flex; align-items: center; gap: 7px; font-family: var(--mono); text-transform: uppercase; font-size: 10px; letter-spacing: .08em; color: var(--muted); }
 .topbar nav { justify-self: end; display: flex; align-items: center; gap: 10px; }
 .control-link { min-height: 40px; border: 1px solid var(--ink); background: var(--saffron); padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-family: var(--mono); font-size: 10px; font-weight: 700; text-transform: uppercase; cursor: pointer; box-shadow: 2px 2px 0 var(--ink); transition: transform var(--duration-fast) var(--ease-out-quart), box-shadow var(--duration-fast) var(--ease-out-quart); }
