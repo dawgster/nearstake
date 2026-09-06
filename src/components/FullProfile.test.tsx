@@ -10,7 +10,7 @@ vi.mock('@/lib/validatorHistory', () => ({
   fetchValidatorTrend: vi.fn(async () => undefined),
   validatorHistoryConfigured: () => false,
 }));
-vi.mock('@/hooks/useFeeChanges', () => ({ useFeeChanges: () => ({ byPoolId: {} }), isFeeChangeRecent: () => false }));
+vi.mock('@/hooks/useFeeChanges', () => ({ useFeeChanges: () => ({ byPoolId: {} }), isFeeChangeRecent: () => false, isFeeChangeWorthShowing: () => false }));
 vi.mock('@/components/InstantStake', () => ({ InstantStake: () => null }));
 vi.mock('@/lib/validators', () => ({ measureCurrentEpochsPerYear: vi.fn(async () => 1_200) }));
 vi.mock('@/hooks/useShareProfile', () => ({ useShareProfile: () => ({ share: vi.fn(), shared: false }) }));

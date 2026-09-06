@@ -12,6 +12,18 @@ const POLL_INTERVAL_MS = Number(process.env.HISTORY_POLL_MS || 5 * 60 * 1000);
 const MAX_SAMPLES_PER_VALIDATOR = 120;
 const FEE_CONCURRENCY = 8;
 
+/**
+ * Every fee this index stores or compares is rounded here first. A reward fee
+ * is a fraction, and `numerator / denominator * 100` is not exact in binary:
+ * 7/100 is 7.000000000000001, 29/100 is 28.999999999999996. Two decimals is
+ * finer than any fee a pool actually sets and finer than the client displays.
+ */
+const FEE_DECIMALS = 2;
+export function roundFeePercent(value) {
+  const factor = 10 ** FEE_DECIMALS;
+  return Math.round(value * factor) / factor;
+}
+
 // Same scoring the client uses, so indexed performance matches live cards.
 function performancePercent(validator) {
   const produced = validator.num_produced_blocks + validator.num_produced_chunks + (validator.num_produced_endorsements ?? 0);
@@ -78,7 +90,9 @@ export class HistoryIndex {
     if (!Array.isArray(bytes)) throw new Error('fee query failed');
     const parsed = JSON.parse(Buffer.from(bytes).toString('utf8'));
     if (!parsed || typeof parsed.numerator !== 'number' || !parsed.denominator) throw new Error('fee shape invalid');
-    return (parsed.numerator / parsed.denominator) * 100;
+    // Rounded at the source, so the backfill and the per-epoch refresh cannot
+    // cache two different numbers for one unchanged fee.
+    return roundFeePercent((parsed.numerator / parsed.denominator) * 100);
   }
 
   /** Backfills the persistent fee cache for pools we have not priced yet. */
@@ -115,15 +129,18 @@ export class HistoryIndex {
         index += 1;
         let fresh;
         try {
-          fresh = Math.round(await this.fetchFeePercent(poolId) * 100) / 100;
+          fresh = await this.fetchFeePercent(poolId);
         } catch {
           continue; // Keep the cached value on failure; next epoch retries.
         }
         const previous = this.store.get(`fees.${poolId}`);
         this.store.set(`fees.${poolId}`, fresh);
         const baseline = previous ?? this.previousSampleFee(poolId);
-        if (baseline !== undefined && baseline !== fresh) {
-          changes.push({ poolId, epochStartHeight, from: baseline, to: fresh, at: capturedAt });
+        // Both sides rounded before comparing: values cached by an older build
+        // are still on disk unrounded, and an unchanged fee must not look like
+        // a change just because one of the two carries binary noise.
+        if (baseline !== undefined && roundFeePercent(baseline) !== fresh) {
+          changes.push({ poolId, epochStartHeight, from: roundFeePercent(baseline), to: fresh, at: capturedAt });
         }
       }
     });
@@ -168,7 +185,7 @@ export class HistoryIndex {
         rank: rankByAccountId.get(accountId),
         performancePercent: Math.round(performancePercent(validator) * 100) / 100,
       };
-      if (Number.isFinite(feePercent)) sample.feePercent = Math.round(feePercent * 100) / 100;
+      if (Number.isFinite(feePercent)) sample.feePercent = roundFeePercent(feePercent);
       if (rewards[accountId] && /^\d+$/.test(rewards[accountId])) sample.rewardYocto = rewards[accountId];
 
       const key = `samples.${accountId}`;
@@ -208,7 +225,9 @@ export class HistoryIndex {
         const series = data[`samples.${validator.account_id}`] ?? [];
         for (const sample of series) {
           if (sample.feePercent === undefined) {
-            sample.feePercent = feePercent;
+            // Rounded on the way in: the cache may still hold raw values written
+            // by an older build.
+            sample.feePercent = roundFeePercent(feePercent);
             patched += 1;
           }
         }

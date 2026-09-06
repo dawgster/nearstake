@@ -3,10 +3,10 @@ import { motion, useMotionValue, useTransform } from 'motion/react';
 import { BadgeCheck, Check, Heart, Info, MoveLeft, Share2, TriangleAlert, X } from 'lucide-react';
 import validatorWorlds from '@/assets/generated/validator-worlds.webp';
 import { NearSymbol } from '@/components/NearSymbol';
-import { useFeeChanges, isFeeChangeRecent } from '@/hooks/useFeeChanges';
+import { useFeeChanges, isFeeChangeWorthShowing } from '@/hooks/useFeeChanges';
 import { useShareProfile } from '@/hooks/useShareProfile';
 import { compactStake } from '@/lib/allocation';
-import { formatFeeNote, formatNetApy, netApyPercent } from '@/lib/netApy';
+import { formatFeeNote, formatFeePercent, formatNetApy, netApyPercent } from '@/lib/netApy';
 import type { ValidatorProfile } from '@/types';
 
 interface SwipeCardProps {
@@ -20,7 +20,7 @@ export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: 
   const dragged = useRef(false);
   const { label: shareLabel, share } = useShareProfile(validator.accountId);
   const { byPoolId: feeChanges } = useFeeChanges();
-  const feeChange = isFeeChangeRecent(feeChanges[validator.accountId]) ? feeChanges[validator.accountId] : undefined;
+  const feeChange = isFeeChangeWorthShowing(feeChanges[validator.accountId]) ? feeChanges[validator.accountId] : undefined;
   const x = useMotionValue(0);
   const rotate = useTransform(x, [-240, 0, 240], [-11, 0, 11]);
   const likeOpacity = useTransform(x, [40, 130], [0, 1]);
@@ -74,8 +74,8 @@ export function SwipeCard({ validator, nextValidator, onSwipe, onOpenProfile }: 
           <div className="card-topline">
             <span className="rank-pill">{validator.stakeBand} · rank #{validator.rank}</span>
             {feeChange && (
-              <span className="fee-change-pill" title={`This pool changed its fee from ${feeChange.from}% to ${feeChange.to}% at epoch ${feeChange.epochStartHeight}.`}>
-                <TriangleAlert size={12} /> fee {feeChange.from}% → {feeChange.to}%
+              <span className="fee-change-pill" title={`This pool changed its fee from ${formatFeePercent(feeChange.from)} to ${formatFeePercent(feeChange.to)} at epoch ${feeChange.epochStartHeight}.`}>
+                <TriangleAlert size={12} /> fee {formatFeePercent(feeChange.from)} → {formatFeePercent(feeChange.to)}
               </span>
             )}
             {validator.ownerVerified ? (

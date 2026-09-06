@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { VALIDATOR_HISTORY_API_BASE_URL } from '@/config';
 import { fetchJson } from '@/lib/http';
+import { formatFeePercent } from '@/lib/netApy';
 
 export interface PoolFeeChange {
   poolId: string;
@@ -56,4 +57,14 @@ export function useFeeChanges(): FeeChangeFeed {
 /** True while a change is recent enough to warn about (two weeks). */
 export function isFeeChangeRecent(change: PoolFeeChange | undefined, now = Date.now()): change is PoolFeeChange {
   return Boolean(change) && now - new Date(change!.at).getTime() < 14 * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * Recent, and actually visible once rounded to the one decimal fees are shown
+ * at. The index has fired "fee 7.000000000000001% → 7%" from binary noise in a
+ * cached reward fraction; it keeps 200 of those events, so old ones outlive the
+ * fix on the service side. Never warn about a change you cannot render.
+ */
+export function isFeeChangeWorthShowing(change: PoolFeeChange | undefined, now = Date.now()): change is PoolFeeChange {
+  return isFeeChangeRecent(change, now) && formatFeePercent(change.from) !== formatFeePercent(change.to);
 }

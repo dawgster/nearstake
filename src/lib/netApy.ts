@@ -128,6 +128,15 @@ export function formatNetApy(apy: number | undefined) {
   return apy === undefined ? '—' : `${apy.toFixed(2)}%`;
 }
 
+/**
+ * One decimal, everywhere a fee is shown. A reward fee arrives as a fraction
+ * and `numerator / denominator * 100` is not exact in binary — 7/100 is
+ * 7.000000000000001 — so nothing may print a fee percentage raw.
+ */
+export function formatFeePercent(feePercent: number) {
+  return `${feePercent.toFixed(1)}%`;
+}
+
 export function formatFeeNote(feePercent: number | undefined) {
-  return feePercent === undefined ? 'fee —' : `fee ${feePercent.toFixed(1)}%`;
+  return feePercent === undefined ? 'fee —' : `fee ${formatFeePercent(feePercent)}`;
 }

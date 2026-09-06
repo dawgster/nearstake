@@ -5,13 +5,13 @@ import validatorWorlds from '@/assets/generated/validator-worlds.webp';
 import { useDialog } from '@/hooks/useDialog';
 import { useShareProfile } from '@/hooks/useShareProfile';
 import { compactStake } from '@/lib/allocation';
-import { formatFeeNote, formatNetApy, netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
+import { formatFeeNote, formatFeePercent, formatNetApy, netApyPercent, rewardApyPercent as annualizeRewardApy } from '@/lib/netApy';
 import { NearSymbol } from '@/components/NearSymbol';
 import { Sparkline } from '@/components/Sparkline';
 import { fetchValidatorTrend, validatorHistoryConfigured, type ValidatorTrend } from '@/lib/validatorHistory';
 import { measureCurrentEpochsPerYear } from '@/lib/validators';
 import { InstantStake } from '@/components/InstantStake';
-import { useFeeChanges, isFeeChangeRecent } from '@/hooks/useFeeChanges';
+import { useFeeChanges, isFeeChangeWorthShowing } from '@/hooks/useFeeChanges';
 import type { ProfileMedia, ValidatorProfile } from '@/types';
 
 interface FullProfileProps {
@@ -55,7 +55,7 @@ function performanceCaption(validator: ValidatorProfile) {
 export function FullProfile({ validator, shared, onClose, onDecision }: FullProfileProps) {
   const [mediaIndex, setMediaIndex] = useState(0);
   const { byPoolId: feeChangeMap } = useFeeChanges();
-  const feeChange = validator && isFeeChangeRecent(feeChangeMap[validator.accountId]) ? feeChangeMap[validator.accountId] : undefined;
+  const feeChange = validator && isFeeChangeWorthShowing(feeChangeMap[validator.accountId]) ? feeChangeMap[validator.accountId] : undefined;
   const media = useMemo<DisplayMedia[]>(() => {
     if (!validator) return [];
     if (validator.media?.length) return validator.media;
@@ -219,7 +219,7 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
                     <small className="fee-note">{formatFeeNote(validator.feePercent)} · after fees</small>
                     {feeChange && (
                       <small className="fee-change-note" title={`Detected at epoch ${feeChange.epochStartHeight}.`}>
-                        <TriangleAlert size={11} /> fee was {feeChange.from}% until epoch {feeChange.epochStartHeight}
+                        <TriangleAlert size={11} /> fee was {formatFeePercent(feeChange.from)} until epoch {feeChange.epochStartHeight}
                       </small>
                     )}
                   </div>
