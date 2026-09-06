@@ -346,7 +346,11 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; margi
 .profile-like { background: var(--tomato); color: #fff; }
 
 /* Instant stake on a shared profile page */
-.instant-stake { margin-top: 7px; border: 1px solid var(--ink); background: #fffaf0; box-shadow: 3px 3px 0 var(--ink); }
+/* The bottom margin is not decoration: the panel had none, so "About" started
+   at the exact pixel its border ended and sat under the 3px shadow. 22px is the
+   3px the shadow occupies plus the 19px of air the story sections keep between
+   each other. */
+.instant-stake { margin: 7px 0 22px; border: 1px solid var(--ink); background: #fffaf0; box-shadow: 3px 3px 0 var(--ink); }
 .instant-stake-heading { padding: 12px 14px 0; }
 .instant-stake .amount-input { margin: 0; padding: 4px 14px 10px; gap: 9px; align-items: center; }
 .instant-stake .amount-input input { width: auto; min-width: 90px; max-width: 160px; font-size: 30px; color: var(--ink); border-bottom-color: var(--line); }
