@@ -213,12 +213,16 @@ export function FullProfile({ validator, shared, onClose, onDecision }: FullProf
                 <div>
                   <span>Est. net APY</span>
                   <strong>{formatNetApy(netApy)}</strong>
-                  <small className="fee-note">{formatFeeNote(validator.feePercent)} · after fees</small>
-                  {feeChange && (
-                    <small className="fee-change-note" title={`Detected at epoch ${feeChange.epochStartHeight}.`}>
-                      <TriangleAlert size={11} /> fee was {feeChange.from}% until epoch {feeChange.epochStartHeight}
-                    </small>
-                  )}
+                  {/* Both notes share one row of the stat grid's subgrid, so the
+                      cell keeps the three tracks its siblings have. */}
+                  <div className="stat-notes">
+                    <small className="fee-note">{formatFeeNote(validator.feePercent)} · after fees</small>
+                    {feeChange && (
+                      <small className="fee-change-note" title={`Detected at epoch ${feeChange.epochStartHeight}.`}>
+                        <TriangleAlert size={11} /> fee was {feeChange.from}% until epoch {feeChange.epochStartHeight}
+                      </small>
+                    )}
+                  </div>
                 </div>
                 <div><span>Epoch performance</span><strong>{validator.uptime.toFixed(2)}%</strong><small>{performanceCaption(validator)}</small></div>
               </div>
